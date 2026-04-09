@@ -1,0 +1,58 @@
+global:
+  wizApiToken:
+    secret:
+      create: false
+      name: wiz-api-token
+
+wiz-sensor:
+  enabled: true
+  imagePullSecret:
+    create: false
+    name: sensor-image-pull
+  sensorClusterName: stg-tkg-mynt-601-central-dev-01
+
+wiz-admission-controller:
+  enabled: true
+  opaWebhook:
+    namespaceSelector:
+      matchExpressions:
+      - key: kubernetes.io/metadata.name
+        operator: NotIn
+        values:
+        - kube-system
+        - kube-public
+        - default
+        - kube-node-lease
+        - tanzu-package-repo-global
+        - tanzu-system
+        - vmware-system-auth
+        - vmware-system-cloud-provider
+        - vmware-system-csi
+        - vmware-system-tmc
+        - istio-system
+        - istio-operator
+        - cert-manager
+        - ingress-nginx
+        - nginx-ingress
+        - argocd
+        - flux-system
+        - external-secrets
+        - monitoring
+        - tigera-operator
+        - calico-system
+        - linkerd
+        - metallb-system
+        - kubernetes-dashboard
+        - velero
+        - gatekeeper-system
+        - wiz
+        - kube-policy
+
+
+wiz-kubernetes-connector:
+  autoCreateConnector:
+    clusterFlavor: Kubernetes
+    connectorName: stg-tkg-mynt-601-central-dev-01
+  enabled: true
+  wiz-broker:
+    enabled: true

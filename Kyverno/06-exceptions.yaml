@@ -1,0 +1,122 @@
+# ==============================================================================
+# POLICY EXCEPTIONS — Kyverno v1.17
+# API: kyverno.io/v2 | Kind: PolicyException
+#
+# Centralises the system/platform namespace exclusion that was previously
+# repeated as matchConditions.exclude-system-namespaces in every policy.
+#
+# HOW IT WORKS
+#   Each ValidatingPolicy below no longer carries a per-policy namespace
+#   exclusion matchCondition. Instead, when Kyverno evaluates an admission
+#   request for a resource whose namespace is in the list below, the
+#   PolicyException vetoes enforcement before the policy runs.
+#
+# SCOPE
+#   • Covers all namespace-scoped ValidatingPolicies (01-security.yaml,
+#     02-high-availability.yaml, 03-reliability.yaml, 04-governance.yaml).
+#   • MutatingPolicies (05-mutate.yaml) keep their inline matchConditions —
+#     PolicyException does not suppress mutations.
+#   • require-namespace-owner-label is EXCLUDED here because it validates
+#     namespace objects (cluster-scoped); it uses object.metadata.name
+#     in its own matchConditions.
+#   • restrict-default-namespace / restrict-rbac-wildcards have their own
+#     matching logic and do not need namespace exclusion.
+#
+# REQUIREMENTS
+#   Kyverno ≥ 1.13 with policies.kyverno.io/v1 PolicyException support.
+# ==============================================================================
+
+---
+apiVersion: kyverno.io/v2
+kind: PolicyException
+metadata:
+  name: exclude-system-namespaces
+  namespace: kube-policy
+  annotations:
+    policies.kyverno.io/title: Exclude System and Platform Namespaces
+    policies.kyverno.io/category: Exception
+    policies.kyverno.io/description: >-
+      Prevents all ValidatingPolicies in this policy set from firing against
+      pods, services, and ingresses deployed into well-known system and
+      platform namespaces. Managed centrally — no per-policy duplication.
+spec:
+  # ── Policies covered ────────────────────────────────────────────────────────
+  exceptions:
+    # 01-security.yaml
+    - policyName: disallow-latest-tag
+      ruleNames: ["*"]
+    - policyName: restrict-image-registries
+      ruleNames: ["*"]
+    - policyName: disallow-host-namespaces
+      ruleNames: ["*"]
+    - policyName: disallow-host-ports
+      ruleNames: ["*"]
+    - policyName: disallow-share-process-namespace
+      ruleNames: ["*"]
+    - policyName: disallow-secrets-from-env
+      ruleNames: ["*"]
+    - policyName: disallow-unsafe-sysctls
+      ruleNames: ["*"]
+    - policyName: block-pod-exec
+      ruleNames: ["*"]
+    - policyName: block-large-images
+      ruleNames: ["*"]
+
+    # 02-high-availability.yaml
+    - policyName: require-minimum-replicas
+      ruleNames: ["*"]
+    - policyName: require-liveness-probe
+      ruleNames: ["*"]
+    - policyName: require-readiness-probe
+      ruleNames: ["*"]
+    - policyName: pdb-maxunavailable-nonzero
+      ruleNames: ["*"]
+
+    # 03-reliability.yaml
+    - policyName: require-resource-requests-limits
+      ruleNames: ["*"]
+    - policyName: require-required-labels
+      ruleNames: ["*"]
+    - policyName: disallow-host-path
+      ruleNames: ["*"]
+
+    # 04-governance.yaml
+    - policyName: disallow-nodeport-services
+      ruleNames: ["*"]
+    - policyName: require-ingress-tls
+      ruleNames: ["*"]
+
+  # ── Namespaces to exclude ────────────────────────────────────────────────────
+  # Add or remove entries here to adjust the cluster-wide exclusion list.
+  match:
+    any:
+      - resources:
+          namespaces:
+            - kube-system
+            - kube-public
+            - default
+            - kube-node-lease
+            - tanzu-package-repo-global
+            - tanzu-system
+            - vmware-system-auth
+            - vmware-system-cloud-provider
+            - vmware-system-csi
+            - vmware-system-tmc
+            - istio-system
+            - istio-operator
+            - cert-manager
+            - ingress-nginx
+            - nginx-ingress
+            - argocd
+            - flux-system
+            - external-secrets
+            - monitoring
+            - tigera-operator
+            - calico-system
+            - linkerd
+            - metallb-system
+            - kubernetes-dashboard
+            - velero
+            - gatekeeper-system
+            - wiz
+            - kube-policy

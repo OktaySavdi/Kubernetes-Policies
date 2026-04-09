@@ -1,0 +1,797 @@
+# ==============================================================================
+# MUTATE POLICIES — Kyverno v1.17
+# API: policies.kyverno.io/v1 | Kind: MutatingPolicy
+#
+# Automatically patch resources at admission time to inject defaults.
+# This reduces boilerplate, enforces consistency, and ensures every workload
+# has sensible baseline values even when developers forget to set them.
+#
+# MutatingPolicy uses CEL with ApplyConfiguration (Object{}) or JSONPatch{}.
+# Mutations run BEFORE ValidatingPolicy checks, so mutated values satisfy
+# validation rules automatically.
+#
+# AUTO-FIX MODEL — all security context mutations always overwrite unsafe values
+# (not just inject when absent). Developers are NEVER blocked for forgetting or
+# mis-setting these fields — the mutation layer always corrects them silently.
+#
+# Policies in this file:
+#   • mutate-add-standard-labels                 — injects managed-by label when absent
+#   • mutate-add-default-resource-limits         — cpu/memory requests + memory limit (no CPU limit)
+#   • mutate-set-allow-privilege-escalation-false — overwrites true → false
+#   • mutate-set-privileged-false                — overwrites true → false
+#   • mutate-set-readonly-root-filesystem        — overwrites false → true
+#   • mutate-drop-all-capabilities               — ensures drop:[ALL] is always present
+#   • mutate-set-run-as-non-root                 — sets runAsNonRoot:true (no runAsUser override)
+#   • mutate-set-seccomp-runtime-default         — overwrites Unconfined → RuntimeDefault
+#   • mutate-set-automount-sa-token-false        — injects false when not explicitly defined
+#   • mutate-add-affinity-init                   — no affinity at all → injects both nodeAffinity + podAntiAffinity in one op
+#   • mutate-add-node-affinity                   — has affinity but no nodeAffinity → adds nodeAffinity only
+#   • mutate-add-pod-anti-affinity               — has affinity but no podAntiAffinity → adds podAntiAffinity only
+# ==============================================================================
+
+---
+# ------------------------------------------------------------------------------
+# POLICY 1: Add Standard Labels
+# Injects managed-by label onto Pods that do not already define it.
+# Ensures every workload is attributable and filterable without requiring
+# developers to remember to add boilerplate metadata.
+# Logic: matchCondition skips the mutation if the label is already present.
+# ------------------------------------------------------------------------------
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: mutate-add-standard-labels
+  annotations:
+    policies.kyverno.io/title: Add Standard Labels
+    policies.kyverno.io/category: Mutate
+    policies.kyverno.io/description: >-
+      Injects app.kubernetes.io/managed-by label onto Pods that do not already
+      have it, ensuring every workload is attributable without requiring
+      developers to add boilerplate metadata.
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: exclude-system-namespaces
+      expression: >-
+        !(request.namespace in [
+          "kube-system", "kube-public", "default", "kube-node-lease",
+          "tanzu-package-repo-global", "tanzu-system",
+          "vmware-system-auth", "vmware-system-cloud-provider",
+          "vmware-system-csi", "vmware-system-tmc",
+          "istio-system", "istio-operator",
+          "cert-manager", "ingress-nginx", "nginx-ingress",
+          "argocd", "flux-system", "external-secrets",
+          "monitoring", "tigera-operator", "calico-system",
+          "linkerd", "metallb-system",
+          "kubernetes-dashboard", "velero", "gatekeeper-system",
+          "wiz", "kube-policy"])
+    - name: missing-managed-by-label
+      expression: >-
+        !has(object.metadata.labels) ||
+        !("app.kubernetes.io/managed-by" in object.metadata.labels)
+  mutations:
+    # JSONPatch is required here because applyConfiguration cannot express
+    # label keys containing dots/slashes. JSON Pointer encodes "/" as "~1".
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: >-
+          !has(object.metadata.labels) ?
+            [JSONPatch{op: "add", path: "/metadata/labels", value: {"app.kubernetes.io/managed-by": "kyverno"}}] :
+            [JSONPatch{op: "add", path: "/metadata/labels/app.kubernetes.io~1managed-by", value: "kyverno"}]
+
+---
+# ------------------------------------------------------------------------------
+# POLICY 2: Add Default Resource Limits
+# Containers submitted without resource limits will have sensible defaults
+# injected automatically. This prevents BestEffort QoS and potential
+# noisy-neighbour OOMKill events while teams migrate to explicit limits.
+#
+# Defaults:   CPU request: 100m
+#             Memory request: 128Mi | Memory limit: 512Mi
+#
+# If a container already has limits set, this mutation does NOT overwrite them.
+# Promote this policy to set tighter defaults once teams begin specifying their own.
+# ------------------------------------------------------------------------------
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: mutate-add-default-resource-limits
+  annotations:
+    policies.kyverno.io/title: Add Default Resource Limits
+    policies.kyverno.io/category: Mutate
+    policies.kyverno.io/description: >-
+      Injects default CPU/memory requests and limits for containers missing them.
+      Prevents BestEffort QoS and noisy-neighbour resource exhaustion as a
+      safety net during migration to explicit resource definitions.
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: exclude-system-namespaces
+      expression: >-
+        !(request.namespace in [
+          "kube-system", "kube-public", "default", "kube-node-lease",
+          "tanzu-package-repo-global", "tanzu-system",
+          "vmware-system-auth", "vmware-system-cloud-provider",
+          "vmware-system-csi", "vmware-system-tmc",
+          "istio-system", "istio-operator",
+          "cert-manager", "ingress-nginx", "nginx-ingress",
+          "argocd", "flux-system", "external-secrets",
+          "monitoring", "tigera-operator", "calico-system",
+          "linkerd", "metallb-system",
+          "kubernetes-dashboard", "velero", "gatekeeper-system",
+          "wiz", "kube-policy"])
+  mutations:
+    # Inject default resource requests/limits per container — triggers when
+    # EITHER requests or limits are missing (fixes alignment with validation
+    # that requires both requests AND limits with cpu AND memory).
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{
+            spec: Object.spec{
+              containers: object.spec.containers.map(c,
+                !(has(c.resources) && has(c.resources.requests) && has(c.resources.requests.cpu) && has(c.resources.requests.memory) && has(c.resources.limits) && has(c.resources.limits.memory)) ?
+                Object.spec.containers{
+                  name: c.name,
+                  resources: Object.spec.containers.resources{
+                    requests: Object.spec.containers.resources.requests{
+                      cpu: "100m",
+                      memory: "128Mi"
+                    },
+                    limits: Object.spec.containers.resources.limits{
+                      memory: "512Mi"
+                    }
+                  }
+                } :
+                Object.spec.containers{
+                  name: c.name
+                }
+              )
+            }
+          }
+
+---
+# ------------------------------------------------------------------------------
+# POLICY 4: Auto-inject securityContext — allowPrivilegeEscalation: false
+# Automatically sets allowPrivilegeEscalation: false on every container that
+# does not already define it. Works in tandem with the ValidatingPolicy in
+# 01-security.yaml: the mutation runs first so the validation always passes.
+# Containers that already have the field set explicitly are left untouched.
+# ------------------------------------------------------------------------------
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: mutate-set-allow-privilege-escalation-false
+  annotations:
+    policies.kyverno.io/title: Auto-inject allowPrivilegeEscalation false
+    policies.kyverno.io/category: Security Mutate
+    policies.kyverno.io/description: >-
+      Always sets securityContext.allowPrivilegeEscalation: false on containers
+      that either don't have the field OR have it explicitly set to true.
+      Developers are never blocked — the policy silently corrects the value.
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: exclude-system-namespaces
+      expression: >-
+        !(request.namespace in [
+          "kube-system", "kube-public", "default", "kube-node-lease",
+          "tanzu-package-repo-global", "tanzu-system",
+          "vmware-system-auth", "vmware-system-cloud-provider",
+          "vmware-system-csi", "vmware-system-tmc",
+          "istio-system", "istio-operator",
+          "cert-manager", "ingress-nginx", "nginx-ingress",
+          "argocd", "flux-system", "external-secrets",
+          "monitoring", "tigera-operator", "calico-system",
+          "linkerd", "metallb-system",
+          "kubernetes-dashboard", "velero", "gatekeeper-system",
+          "wiz", "kube-policy"])
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{
+            spec: Object.spec{
+              containers: object.spec.containers.map(c,
+                !has(c.securityContext) || !has(c.securityContext.allowPrivilegeEscalation) || c.securityContext.allowPrivilegeEscalation == true ?
+                Object.spec.containers{
+                  name: c.name,
+                  securityContext: Object.spec.containers.securityContext{
+                    allowPrivilegeEscalation: false
+                  }
+                } :
+                Object.spec.containers{ name: c.name }
+              )
+            }
+          }
+
+---
+# ------------------------------------------------------------------------------
+# POLICY 4a: Auto-inject securityContext — privileged: false
+# Always sets securityContext.privileged: false on every container that either
+# does not define the field OR has it explicitly set to true.
+# Developers are never blocked — the policy silently corrects the value.
+# ------------------------------------------------------------------------------
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: mutate-set-privileged-false
+  annotations:
+    policies.kyverno.io/title: Auto-inject privileged false
+    policies.kyverno.io/category: Security Mutate
+    policies.kyverno.io/description: >-
+      Always sets securityContext.privileged: false on containers that either
+      don't have the field OR have it explicitly set to true. Developers are
+      never blocked — the policy silently corrects the value.
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: exclude-system-namespaces
+      expression: >-
+        !(request.namespace in [
+          "kube-system", "kube-public", "default", "kube-node-lease",
+          "tanzu-package-repo-global", "tanzu-system",
+          "vmware-system-auth", "vmware-system-cloud-provider",
+          "vmware-system-csi", "vmware-system-tmc",
+          "istio-system", "istio-operator",
+          "cert-manager", "ingress-nginx", "nginx-ingress",
+          "argocd", "flux-system", "external-secrets",
+          "monitoring", "tigera-operator", "calico-system",
+          "linkerd", "metallb-system",
+          "kubernetes-dashboard", "velero", "gatekeeper-system",
+          "wiz", "kube-policy"])
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{
+            spec: Object.spec{
+              containers: object.spec.containers.map(c,
+                !has(c.securityContext) || !has(c.securityContext.privileged) || c.securityContext.privileged == true ?
+                Object.spec.containers{
+                  name: c.name,
+                  securityContext: Object.spec.containers.securityContext{
+                    privileged: false
+                  }
+                } :
+                Object.spec.containers{ name: c.name }
+              )
+            }
+          }
+
+---
+# ------------------------------------------------------------------------------
+# POLICY 5: Auto-inject securityContext — readOnlyRootFilesystem: true
+# Automatically sets readOnlyRootFilesystem: true on every container that does
+# not already define it. Prevents malware persistence and binary tampering.
+# Note: apps that write to the root filesystem will need an emptyDir or PVC
+# volumeMount — this mutation surfaces that requirement early.
+# ------------------------------------------------------------------------------
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: mutate-set-readonly-root-filesystem
+  annotations:
+    policies.kyverno.io/title: Auto-inject readOnlyRootFilesystem true
+    policies.kyverno.io/category: Security Mutate
+    policies.kyverno.io/description: >-
+      Always sets securityContext.readOnlyRootFilesystem: true on containers
+      that either don't have the field OR have it explicitly set to false.
+      Developers are never blocked — the policy silently corrects the value.
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: exclude-system-namespaces
+      expression: >-
+        !(request.namespace in [
+          "kube-system", "kube-public", "default", "kube-node-lease",
+          "tanzu-package-repo-global", "tanzu-system",
+          "vmware-system-auth", "vmware-system-cloud-provider",
+          "vmware-system-csi", "vmware-system-tmc",
+          "istio-system", "istio-operator",
+          "cert-manager", "ingress-nginx", "nginx-ingress",
+          "argocd", "flux-system", "external-secrets",
+          "monitoring", "tigera-operator", "calico-system",
+          "linkerd", "metallb-system",
+          "kubernetes-dashboard", "velero", "gatekeeper-system",
+          "wiz", "kube-policy"])
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{
+            spec: Object.spec{
+              containers: object.spec.containers.map(c,
+                !has(c.securityContext) || !has(c.securityContext.readOnlyRootFilesystem) || c.securityContext.readOnlyRootFilesystem == false ?
+                Object.spec.containers{
+                  name: c.name,
+                  securityContext: Object.spec.containers.securityContext{
+                    readOnlyRootFilesystem: true
+                  }
+                } :
+                Object.spec.containers{ name: c.name }
+              )
+            }
+          }
+
+---
+# ------------------------------------------------------------------------------
+# POLICY 6: Auto-inject securityContext — capabilities.drop: ["ALL"]
+# Automatically drops all Linux capabilities on containers that have no
+# capabilities block defined. This enforces the least-privilege kernel surface
+# without requiring every developer to remember the securityContext syntax.
+# Apps that legitimately need a capability (e.g. NET_BIND_SERVICE) must
+# explicitly add it back via capabilities.add — making the need visible in code.
+# ------------------------------------------------------------------------------
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: mutate-drop-all-capabilities
+  annotations:
+    policies.kyverno.io/title: Auto-inject capabilities.drop ALL
+    policies.kyverno.io/category: Security Mutate
+    policies.kyverno.io/description: >-
+      Always ensures securityContext.capabilities.drop includes ALL on containers
+      that either have no capabilities block OR have one that is missing drop:ALL.
+      A container that adds specific capabilities (e.g. NET_BIND_SERVICE) will
+      still have drop:ALL merged in, following least-privilege principle.
+      Developers are never blocked — the policy silently adds the missing drop.
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: exclude-system-namespaces
+      expression: >-
+        !(request.namespace in [
+          "kube-system", "kube-public", "default", "kube-node-lease",
+          "tanzu-package-repo-global", "tanzu-system",
+          "vmware-system-auth", "vmware-system-cloud-provider",
+          "vmware-system-csi", "vmware-system-tmc",
+          "istio-system", "istio-operator",
+          "cert-manager", "ingress-nginx", "nginx-ingress",
+          "argocd", "flux-system", "external-secrets",
+          "monitoring", "tigera-operator", "calico-system",
+          "linkerd", "metallb-system",
+          "kubernetes-dashboard", "velero", "gatekeeper-system",
+          "wiz", "kube-policy"])
+  mutations:
+    # JSONPatch is required here because capabilities.drop is an atomic list
+    # in the Kubernetes API schema — ApplyConfiguration cannot modify atomic
+    # lists/maps/structs. JSONPatch bypasses SSA semantics and works directly.
+    # enumerate() is not available in Kyverno's CEL — use index array instead.
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: >-
+          !has(object.spec.containers) ? [] :
+          [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter(i,
+            i < size(object.spec.containers) && (
+              !has(object.spec.containers[i].securityContext) ||
+              !has(object.spec.containers[i].securityContext.capabilities) ||
+              !has(object.spec.containers[i].securityContext.capabilities.drop) ||
+              !object.spec.containers[i].securityContext.capabilities.drop.exists(cap, cap == "ALL")
+            )
+          ).map(i,
+            JSONPatch{op: "add", path: "/spec/containers/" + string(i) + "/securityContext/capabilities", value: dyn({"drop": dyn(["ALL"])})}
+          )
+
+---
+# ------------------------------------------------------------------------------
+# POLICY 7: Auto-inject securityContext — runAsNonRoot: true
+# Always sets runAsNonRoot: true at pod level.
+# Does NOT set runAsUser — the container's built-in USER (from Dockerfile)
+# is preserved. runAsNonRoot: true tells the kubelet to verify the process
+# is not running as UID 0 at startup; if it is, the container fails to start.
+# Developers are never blocked — the policy silently corrects the value.
+# ------------------------------------------------------------------------------
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: mutate-set-run-as-non-root
+  annotations:
+    policies.kyverno.io/title: Auto-inject runAsNonRoot
+    policies.kyverno.io/category: Security Mutate
+    policies.kyverno.io/description: >-
+      Always sets pod-level securityContext.runAsNonRoot: true. Does not
+      set runAsUser — the container's built-in USER from the Dockerfile is
+      preserved. Developers are never blocked — the policy silently corrects
+      the value.
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: exclude-system-namespaces
+      expression: >-
+        !(request.namespace in [
+          "kube-system", "kube-public", "default", "kube-node-lease",
+          "tanzu-package-repo-global", "tanzu-system",
+          "vmware-system-auth", "vmware-system-cloud-provider",
+          "vmware-system-csi", "vmware-system-tmc",
+          "istio-system", "istio-operator",
+          "cert-manager", "ingress-nginx", "nginx-ingress",
+          "argocd", "flux-system", "external-secrets",
+          "monitoring", "tigera-operator", "calico-system",
+          "linkerd", "metallb-system",
+          "kubernetes-dashboard", "velero", "gatekeeper-system",
+          "wiz", "kube-policy"])
+    - name: needs-run-as-non-root
+      expression: >-
+        !has(object.spec.securityContext) ||
+        !has(object.spec.securityContext.runAsNonRoot) ||
+        object.spec.securityContext.runAsNonRoot == false
+  mutations:
+    # Always ensure runAsNonRoot: true (overwrite false if explicitly set)
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{
+            spec: Object.spec{
+              securityContext: Object.spec.securityContext{
+                runAsNonRoot: true
+              }
+            }
+          }
+
+---
+# ------------------------------------------------------------------------------
+# POLICY 8: Auto-inject Seccomp Profile RuntimeDefault
+# Without a seccomp profile containers have access to ~300+ Linux syscalls.
+# Pod Security Standard "Restricted" requires RuntimeDefault or Localhost.
+# This mutation injects RuntimeDefault when the field is absent AND also
+# overwrites an explicit Unconfined value. Developers are never blocked.
+# ------------------------------------------------------------------------------
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: mutate-set-seccomp-runtime-default
+  annotations:
+    policies.kyverno.io/title: Auto-inject Seccomp RuntimeDefault
+    policies.kyverno.io/category: Security Mutate
+    policies.kyverno.io/description: >-
+      Sets pod-level seccompProfile.type: RuntimeDefault when no seccomp
+      profile is defined OR when it is explicitly set to Unconfined.
+      Developers are never blocked — the policy silently corrects the value.
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: exclude-system-namespaces
+      expression: >-
+        !(request.namespace in [
+          "kube-system", "kube-public", "default", "kube-node-lease",
+          "tanzu-package-repo-global", "tanzu-system",
+          "vmware-system-auth", "vmware-system-cloud-provider",
+          "vmware-system-csi", "vmware-system-tmc",
+          "istio-system", "istio-operator",
+          "cert-manager", "ingress-nginx", "nginx-ingress",
+          "argocd", "flux-system", "external-secrets",
+          "monitoring", "tigera-operator", "calico-system",
+          "linkerd", "metallb-system",
+          "kubernetes-dashboard", "velero", "gatekeeper-system",
+          "wiz", "kube-policy"])
+    - name: needs-seccomp-fix
+      expression: >-
+        !has(object.spec.securityContext) ||
+        !has(object.spec.securityContext.seccompProfile) ||
+        object.spec.securityContext.seccompProfile.type == "Unconfined"
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{
+            spec: Object.spec{
+              securityContext: Object.spec.securityContext{
+                seccompProfile: Object.spec.securityContext.seccompProfile{
+                  type: "RuntimeDefault"
+                }
+              }
+            }
+          }
+
+---
+# ------------------------------------------------------------------------------
+# POLICY 9: Auto-set automountServiceAccountToken: false
+# When a Pod does not explicitly define automountServiceAccountToken, the
+# kubelet automatically mounts the SA token into every container. Even a
+# default ServiceAccount token can be misused for API server reconnaissance
+# or lateral movement. Auto-inject false so developers are never blocked for
+# forgetting to set it.
+# NOTE: Pods that deliberately set automountServiceAccountToken: true are
+#       left unchanged — that is an intentional decision.
+# ------------------------------------------------------------------------------
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: mutate-set-automount-sa-token-false
+  annotations:
+    policies.kyverno.io/title: Auto-set automountServiceAccountToken false
+    policies.kyverno.io/category: Security
+    policies.kyverno.io/description: >-
+      Automatically sets automountServiceAccountToken: false on Pods that
+      do not explicitly define it, preventing accidental SA token exposure.
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: exclude-system-namespaces
+      expression: >-
+        !(request.namespace in [
+          "kube-system", "kube-public", "default", "kube-node-lease",
+          "tanzu-package-repo-global", "tanzu-system",
+          "vmware-system-auth", "vmware-system-cloud-provider",
+          "vmware-system-csi", "vmware-system-tmc",
+          "istio-system", "istio-operator",
+          "cert-manager", "ingress-nginx", "nginx-ingress",
+          "argocd", "flux-system", "external-secrets",
+          "monitoring", "tigera-operator", "calico-system",
+          "linkerd", "metallb-system",
+          "kubernetes-dashboard", "velero", "gatekeeper-system",
+          "wiz", "kube-policy"])
+    - name: only-when-absent
+      expression: >-
+        !has(object.spec.automountServiceAccountToken)
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{
+            spec: Object.spec{
+              automountServiceAccountToken: false
+            }
+          }
+
+---
+# ------------------------------------------------------------------------------
+# POLICY 10: Auto-inject full Affinity block (node + anti-affinity)
+# Fires ONLY when no affinity is defined at all. Adds both nodeAffinity
+# (prefer worker nodes) and podAntiAffinity (spread across nodes) in a
+# single patch to avoid race conditions.
+# Requires "app" label on the Deployment for the anti-affinity selector.
+# ------------------------------------------------------------------------------
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: mutate-add-affinity-init
+  annotations:
+    policies.kyverno.io/title: Auto-inject Node + Pod Anti Affinity (init)
+    policies.kyverno.io/category: High Availability
+    policies.kyverno.io/description: >-
+      Injects both nodeAffinity and podAntiAffinity when a Deployment has no
+      affinity defined at all. Single patch prevents ordering race conditions.
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments"]
+  matchConditions:
+    - name: exclude-system-namespaces
+      expression: >-
+        !(request.namespace in [
+          "kube-system", "kube-public", "default", "kube-node-lease",
+          "tanzu-package-repo-global", "tanzu-system",
+          "vmware-system-auth", "vmware-system-cloud-provider",
+          "vmware-system-csi", "vmware-system-tmc",
+          "istio-system", "istio-operator",
+          "cert-manager", "ingress-nginx", "nginx-ingress",
+          "argocd", "flux-system", "external-secrets",
+          "monitoring", "tigera-operator", "calico-system",
+          "linkerd", "metallb-system",
+          "kubernetes-dashboard", "velero", "gatekeeper-system",
+          "wiz", "kube-policy"])
+    - name: no-affinity-at-all
+      expression: "!has(object.spec.template.spec.affinity)"
+    - name: has-app-label
+      expression: >-
+        has(object.metadata.labels) && "app" in object.metadata.labels
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: >-
+          [JSONPatch{
+            op: "add",
+            path: "/spec/template/spec/affinity",
+            value: dyn({
+              "nodeAffinity": dyn({
+                "preferredDuringSchedulingIgnoredDuringExecution": dyn([
+                  dyn({
+                    "weight": dyn(1),
+                    "preference": dyn({
+                      "matchExpressions": dyn([
+                        dyn({"key": dyn("node-role.kubernetes.io/worker"), "operator": dyn("Exists")})
+                      ])
+                    })
+                  })
+                ])
+              }),
+              "podAntiAffinity": dyn({
+                "preferredDuringSchedulingIgnoredDuringExecution": dyn([
+                  dyn({
+                    "weight": dyn(100),
+                    "podAffinityTerm": dyn({
+                      "labelSelector": dyn({
+                        "matchExpressions": dyn([
+                          dyn({"key": dyn("app"), "operator": dyn("In"), "values": dyn([object.metadata.labels["app"]])})
+                        ])
+                      }),
+                      "topologyKey": dyn("kubernetes.io/hostname")
+                    })
+                  })
+                ])
+              })
+            })
+          }]
+
+---
+# ------------------------------------------------------------------------------
+# POLICY 11: Add nodeAffinity to a Deployment that has affinity but no nodeAffinity
+# Fires only when affinity block exists but nodeAffinity sub-key is absent.
+# Mutually exclusive with POLICY 10 (they have opposite matchConditions).
+# ------------------------------------------------------------------------------
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: mutate-add-node-affinity
+  annotations:
+    policies.kyverno.io/title: Auto-inject nodeAffinity (partial)
+    policies.kyverno.io/category: High Availability
+    policies.kyverno.io/description: >-
+      Adds nodeAffinity (prefer worker nodes) when a Deployment already has an
+      affinity block but is missing nodeAffinity specifically.
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments"]
+  matchConditions:
+    - name: exclude-system-namespaces
+      expression: >-
+        !(request.namespace in [
+          "kube-system", "kube-public", "default", "kube-node-lease",
+          "tanzu-package-repo-global", "tanzu-system",
+          "vmware-system-auth", "vmware-system-cloud-provider",
+          "vmware-system-csi", "vmware-system-tmc",
+          "istio-system", "istio-operator",
+          "cert-manager", "ingress-nginx", "nginx-ingress",
+          "argocd", "flux-system", "external-secrets",
+          "monitoring", "tigera-operator", "calico-system",
+          "linkerd", "metallb-system",
+          "kubernetes-dashboard", "velero", "gatekeeper-system",
+          "wiz", "kube-policy"])
+    - name: has-affinity-no-node-affinity
+      expression: >-
+        has(object.spec.template.spec.affinity) &&
+        !has(object.spec.template.spec.affinity.nodeAffinity)
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: >-
+          [JSONPatch{
+            op: "add",
+            path: "/spec/template/spec/affinity/nodeAffinity",
+            value: dyn({
+              "preferredDuringSchedulingIgnoredDuringExecution": dyn([
+                dyn({
+                  "weight": dyn(1),
+                  "preference": dyn({
+                    "matchExpressions": dyn([
+                      dyn({"key": dyn("node-role.kubernetes.io/worker"), "operator": dyn("Exists")})
+                    ])
+                  })
+                })
+              ])
+            })
+          }]
+
+---
+# ------------------------------------------------------------------------------
+# POLICY 12: Add podAntiAffinity to a Deployment that has affinity but no podAntiAffinity
+# Fires only when affinity block exists but podAntiAffinity sub-key is absent.
+# Mutually exclusive with POLICY 10 (they have opposite matchConditions).
+# Requires "app" label on the Deployment for the anti-affinity selector.
+# ------------------------------------------------------------------------------
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: mutate-add-pod-anti-affinity
+  annotations:
+    policies.kyverno.io/title: Auto-inject podAntiAffinity (partial)
+    policies.kyverno.io/category: High Availability
+    policies.kyverno.io/description: >-
+      Adds podAntiAffinity (spread across nodes) when a Deployment already has
+      an affinity block but is missing podAntiAffinity specifically.
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments"]
+  matchConditions:
+    - name: exclude-system-namespaces
+      expression: >-
+        !(request.namespace in [
+          "kube-system", "kube-public", "default", "kube-node-lease",
+          "tanzu-package-repo-global", "tanzu-system",
+          "vmware-system-auth", "vmware-system-cloud-provider",
+          "vmware-system-csi", "vmware-system-tmc",
+          "istio-system", "istio-operator",
+          "cert-manager", "ingress-nginx", "nginx-ingress",
+          "argocd", "flux-system", "external-secrets",
+          "monitoring", "tigera-operator", "calico-system",
+          "linkerd", "metallb-system",
+          "kubernetes-dashboard", "velero", "gatekeeper-system",
+          "wiz", "kube-policy"])
+    - name: has-affinity-no-pod-anti-affinity
+      expression: >-
+        has(object.spec.template.spec.affinity) &&
+        !has(object.spec.template.spec.affinity.podAntiAffinity)
+    - name: has-app-label
+      expression: >-
+        has(object.metadata.labels) && "app" in object.metadata.labels
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: >-
+          [JSONPatch{
+            op: "add",
+            path: "/spec/template/spec/affinity/podAntiAffinity",
+            value: dyn({
+              "preferredDuringSchedulingIgnoredDuringExecution": dyn([
+                dyn({
+                  "weight": dyn(100),
+                  "podAffinityTerm": dyn({
+                    "labelSelector": dyn({
+                      "matchExpressions": dyn([
+                        dyn({"key": dyn("app"), "operator": dyn("In"), "values": dyn([object.metadata.labels["app"]])})
+                      ])
+                    }),
+                    "topologyKey": dyn("kubernetes.io/hostname")
+                  })
+                })
+              ])
+            })
+          }]

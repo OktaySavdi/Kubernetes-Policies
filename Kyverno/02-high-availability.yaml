@@ -1,0 +1,242 @@
+# ==============================================================================
+# HIGH AVAILABILITY POLICIES — Kyverno v1.17
+# API: policies.kyverno.io/v1 | Kind: ValidatingPolicy, GeneratingPolicy
+#
+# Ensures workloads survive node failures, rolling updates, and maintenance
+# windows. HA-critical policies use [Deny]; advisory ones use [Audit] until
+# all workloads are compliant.
+#
+# Policies in this file:
+#   • require-minimum-replicas       — >= 2 replicas required (ha-exempt label to opt out)
+#   • require-liveness-probe         — restarts unhealthy containers automatically
+#   • require-readiness-probe        — removes unready pods from Service load balancers
+#   • create-default-pdb             — auto-creates PDB for Deployments with >= 2 replicas
+#   • pdb-maxunavailable-nonzero     — PDB maxUnavailable must be > 0 to allow node drains
+# ==============================================================================
+
+---
+# ------------------------------------------------------------------------------
+# POLICY 1: Enforce Minimum Replicas (>=2)
+# A Deployment with 1 replica is a single point of failure. Any pod eviction,
+# node drain, or OOMKill causes a full outage. >= 2 guarantees continuity.
+# Label ha-exempt: "true" to opt out (e.g., intentional singletons).
+# ------------------------------------------------------------------------------
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-minimum-replicas
+  annotations:
+    policies.kyverno.io/title: Require Minimum Replicas
+    policies.kyverno.io/category: High Availability
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >-
+      Single-replica Deployments are a SPOF. Requiring replicas >= 2 ensures
+      availability during pod restarts and node maintenance.
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments"]
+  matchConditions:
+    - name: exclude-ha-exempt
+      expression: >-
+        !(has(object.metadata.labels) &&
+          "ha-exempt" in object.metadata.labels &&
+          object.metadata.labels["ha-exempt"] == "true")
+  validations:
+    - expression: >-
+        has(object.spec.replicas) && object.spec.replicas >= 2
+      messageExpression: >-
+        "Deployment '" + object.metadata.name + "' has " +
+        string(object.spec.replicas) + " replica(s). Minimum is 2. " +
+        "Add label ha-exempt: 'true' for intentional singletons."
+
+---
+# ------------------------------------------------------------------------------
+# POLICY 2: Require Liveness Probe
+# Without a livenessProbe Kubernetes cannot detect a deadlocked process and
+# will not restart it — the pod appears Running but serves no traffic.
+# ------------------------------------------------------------------------------
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-liveness-probe
+  annotations:
+    policies.kyverno.io/title: Require Liveness Probe
+    policies.kyverno.io/category: High Availability
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >-
+      livenessProbe detects deadlocked processes and triggers pod restarts,
+      preventing silent failures that look healthy to the scheduler.
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c, has(c.livenessProbe))
+      message: >-
+        All containers must define a livenessProbe (httpGet, tcpSocket, or exec).
+
+---
+# ------------------------------------------------------------------------------
+# POLICY 3: Require Readiness Probe
+# Without a readinessProbe traffic is sent to pods that are still initialising
+# or temporarily unhealthy, causing request errors during deployments.
+# ------------------------------------------------------------------------------
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: require-readiness-probe
+  annotations:
+    policies.kyverno.io/title: Require Readiness Probe
+    policies.kyverno.io/category: High Availability
+    policies.kyverno.io/severity: high
+    policies.kyverno.io/description: >-
+      readinessProbe prevents traffic from reaching pods that are not yet
+      initialised or temporarily unhealthy, avoiding request errors.
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  validations:
+    - expression: >-
+        object.spec.containers.all(c, has(c.readinessProbe))
+      message: >-
+        All containers must define a readinessProbe (httpGet, tcpSocket, or exec).
+
+---
+# ------------------------------------------------------------------------------
+# POLICY 4: Create Default PodDisruptionBudget
+# A PDB limits the number of pods of a replicated application that are down
+# simultaneously during voluntary disruptions (node drains, cluster upgrades,
+# autoscaler scale-downs). Without a PDB, kubectl drain can evict ALL replicas
+# at once, causing a full outage even for multi-replica Deployments.
+#
+# This policy automatically creates a PDB with maxUnavailable: 1 whenever a
+# new Deployment is created, using the Deployment's own label selector.
+# The PDB is named "<deployment-name>-default-pdb".
+#
+# Deployments that already have a PDB (detected via the pdb-configured label)
+# or are in system namespaces are excluded.
+# ha-exempt Deployments are also excluded — they are intentional singletons.
+# ------------------------------------------------------------------------------
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
+metadata:
+  name: create-default-pdb
+  annotations:
+    policies.kyverno.io/title: Create Default PodDisruptionBudget
+    policies.kyverno.io/category: High Availability
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/description: >-
+      Automatically creates a PodDisruptionBudget (maxUnavailable: 1) for every
+      new Deployment that does not already have one. Ensures voluntary
+      disruptions never take down all replicas simultaneously while allowing
+      node drains and upgrades to proceed.
+spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["deployments"]
+  matchConditions:
+    - name: exclude-system-namespaces
+      expression: >-
+        !(request.namespace in [
+          "kube-system", "kube-public", "default", "kube-node-lease",
+          "tanzu-package-repo-global", "tanzu-system",
+          "vmware-system-auth", "vmware-system-cloud-provider",
+          "vmware-system-csi", "vmware-system-tmc",
+          "istio-system", "istio-operator",
+          "cert-manager", "ingress-nginx", "nginx-ingress",
+          "argocd", "flux-system", "external-secrets",
+          "monitoring", "tigera-operator", "calico-system",
+          "linkerd", "metallb-system",
+          "kubernetes-dashboard", "velero", "gatekeeper-system",
+          "wiz", "kube-policy"])
+    - name: exclude-ha-exempt
+      expression: >-
+        !(has(object.metadata.labels) &&
+          "ha-exempt" in object.metadata.labels &&
+          object.metadata.labels["ha-exempt"] == "true")
+    - name: exclude-pdb-already-configured
+      expression: >-
+        !(has(object.metadata.labels) &&
+          "pdb-configured" in object.metadata.labels &&
+          object.metadata.labels["pdb-configured"] == "true")
+    - name: multi-replica-only
+      expression: >-
+        has(object.spec.replicas) && object.spec.replicas >= 2
+  variables:
+    - name: targetNs
+      expression: object.metadata.namespace
+    - name: pdbName
+      expression: object.metadata.name + '-default-pdb'
+    - name: downstream
+      expression: >-
+        [
+          {
+            "kind": dyn("PodDisruptionBudget"),
+            "apiVersion": dyn("policy/v1"),
+            "metadata": dyn({
+              "name": object.metadata.name + "-default-pdb"
+            }),
+            "spec": dyn({
+              "maxUnavailable": dyn(1),
+              "selector": dyn(object.spec.selector)
+            })
+          }
+        ]
+  generate:
+    - expression: >-
+        generator.Apply(variables.targetNs, variables.downstream)
+
+---
+# ------------------------------------------------------------------------------
+# POLICY 5: PDB maxUnavailable Must Be Non-Zero
+# A PodDisruptionBudget with maxUnavailable: 0 prevents ALL voluntary evictions
+# including node drains — cluster upgrades, autoscaler scale-downs, and
+# maintenance tasks get stuck indefinitely. This policy ensures that if a PDB
+# specifies maxUnavailable it must be greater than zero.
+# Mode: [Deny] — a zero-value PDB is always a misconfiguration.
+# ------------------------------------------------------------------------------
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: pdb-maxunavailable-nonzero
+  annotations:
+    policies.kyverno.io/title: PDB maxUnavailable Must Be Non-Zero
+    policies.kyverno.io/category: High Availability
+    policies.kyverno.io/severity: medium
+    policies.kyverno.io/description: >-
+      A PodDisruptionBudget with maxUnavailable set to zero blocks all
+      voluntary evictions including node drains. This policy enforces that
+      maxUnavailable must be greater than zero if specified.
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["policy"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["poddisruptionbudgets"]
+  validations:
+    - expression: >-
+        int(object.spec.?maxUnavailable.orValue(1)) > 0
+      message: >-
+        PodDisruptionBudget maxUnavailable must be greater than zero.
+        A value of 0 blocks all voluntary evictions including node drains
+        and cluster upgrades.

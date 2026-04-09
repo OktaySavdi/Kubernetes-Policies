@@ -1,0 +1,320 @@
+# ==============================================================================
+# SECURITY CONSTRAINT TEMPLATES — OPA Gatekeeper
+# Equivalent to Kyverno/01-security.yaml
+#
+# Each ConstraintTemplate defines a reusable Rego policy. A matching
+# Constraint (in constraints/) enforces it with its scope and parameters.
+#
+# System namespaces are excluded via the constraint's spec.match.excludedNamespaces.
+# ==============================================================================
+
+---
+# POLICY 1: Disallow Latest Image Tag
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: disallowlatesttag
+  annotations:
+    description: "Images must not use :latest tag and must specify a tag or digest."
+spec:
+  crd:
+    spec:
+      names:
+        kind: DisallowLatestTag
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package disallowlatesttag
+
+        violation[{"msg": msg}] {
+          container := input.review.object.spec.containers[_]
+          endswith(container.image, ":latest")
+          msg := sprintf("Container '%v' uses :latest tag. Pin to a semver tag or digest.", [container.name])
+        }
+
+        violation[{"msg": msg}] {
+          container := input.review.object.spec.containers[_]
+          not contains(container.image, ":")
+          msg := sprintf("Container '%v' has no tag. Specify a tag (image:1.2.3) or digest (image@sha256:...).", [container.name])
+        }
+
+        violation[{"msg": msg}] {
+          container := input.review.object.spec.initContainers[_]
+          endswith(container.image, ":latest")
+          msg := sprintf("initContainer '%v' uses :latest tag.", [container.name])
+        }
+
+        violation[{"msg": msg}] {
+          container := input.review.object.spec.initContainers[_]
+          not contains(container.image, ":")
+          msg := sprintf("initContainer '%v' has no tag.", [container.name])
+        }
+
+---
+# POLICY 2: Restrict Image Registries
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: restrictimageregistries
+  annotations:
+    description: "Images must only be pulled from approved registries."
+spec:
+  crd:
+    spec:
+      names:
+        kind: RestrictImageRegistries
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            allowedRegistries:
+              type: array
+              items:
+                type: string
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package restrictimageregistries
+
+        allowed := input.parameters.allowedRegistries
+
+        violation[{"msg": msg}] {
+          container := input.review.object.spec.containers[_]
+          not registry_allowed(container.image)
+          msg := sprintf("Image '%v' is not from an allowed registry. Allowed: %v", [container.image, allowed])
+        }
+
+        violation[{"msg": msg}] {
+          container := input.review.object.spec.initContainers[_]
+          not registry_allowed(container.image)
+          msg := sprintf("initContainer image '%v' is not from an allowed registry. Allowed: %v", [container.image, allowed])
+        }
+
+        registry_allowed(image) {
+          reg := allowed[_]
+          startswith(image, reg)
+        }
+
+---
+# POLICY 3: Disallow Host Namespaces (hostNetwork, hostPID, hostIPC)
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: disallowhostnamespaces
+  annotations:
+    description: "hostNetwork, hostPID, and hostIPC break container isolation."
+spec:
+  crd:
+    spec:
+      names:
+        kind: DisallowHostNamespaces
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package disallowhostnamespaces
+
+        violation[{"msg": "hostNetwork: true is not allowed. Containers must use the pod network namespace."}] {
+          input.review.object.spec.hostNetwork == true
+        }
+
+        violation[{"msg": "hostPID: true is not allowed. Containers must not share the host PID namespace."}] {
+          input.review.object.spec.hostPID == true
+        }
+
+        violation[{"msg": "hostIPC: true is not allowed. Containers must not share the host IPC namespace."}] {
+          input.review.object.spec.hostIPC == true
+        }
+
+---
+# POLICY 4: Disallow Host Ports
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: disallowhostports
+  annotations:
+    description: "hostPort binds directly to node IPs, bypassing Ingress and Services."
+spec:
+  crd:
+    spec:
+      names:
+        kind: DisallowHostPorts
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package disallowhostports
+
+        violation[{"msg": msg}] {
+          container := input.review.object.spec.containers[_]
+          port := container.ports[_]
+          port.hostPort > 0
+          msg := sprintf("Container '%v' uses hostPort %v. Use a Service and Ingress instead.", [container.name, port.hostPort])
+        }
+
+        violation[{"msg": msg}] {
+          container := input.review.object.spec.initContainers[_]
+          port := container.ports[_]
+          port.hostPort > 0
+          msg := sprintf("initContainer '%v' uses hostPort %v.", [container.name, port.hostPort])
+        }
+
+---
+# POLICY 5: Disallow shareProcessNamespace
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: disallowshareprocessnamespace
+  annotations:
+    description: "shareProcessNamespace lets containers inspect each other's processes."
+spec:
+  crd:
+    spec:
+      names:
+        kind: DisallowShareProcessNamespace
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package disallowshareprocessnamespace
+
+        violation[{"msg": "shareProcessNamespace: true is not allowed. Containers must not share the host process namespace."}] {
+          input.review.object.spec.shareProcessNamespace == true
+        }
+
+---
+# POLICY 6: Disallow Secrets from Environment Variables
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: disallowsecretsfromenv
+  annotations:
+    description: "Secrets must not be exposed via environment variables (valueFrom.secretKeyRef)."
+spec:
+  crd:
+    spec:
+      names:
+        kind: DisallowSecretsFromEnv
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package disallowsecretsfromenv
+
+        violation[{"msg": msg}] {
+          container := input.review.object.spec.containers[_]
+          env := container.env[_]
+          env.valueFrom.secretKeyRef
+          msg := sprintf("Container '%v' exposes secret '%v' via env var. Mount secrets as files instead.", [container.name, env.valueFrom.secretKeyRef.name])
+        }
+
+        violation[{"msg": msg}] {
+          container := input.review.object.spec.initContainers[_]
+          env := container.env[_]
+          env.valueFrom.secretKeyRef
+          msg := sprintf("initContainer '%v' exposes secret '%v' via env var.", [container.name, env.valueFrom.secretKeyRef.name])
+        }
+
+---
+# POLICY 7: Disallow Unsafe Sysctls
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: disallowunsafesysctls
+  annotations:
+    description: "Only safe, namespaced sysctls are permitted."
+spec:
+  crd:
+    spec:
+      names:
+        kind: DisallowUnsafeSysctls
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            allowedSysctls:
+              type: array
+              items:
+                type: string
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package disallowunsafesysctls
+
+        # Safe namespaced sysctls that may be explicitly allowed
+        default_allowed := {
+          "kernel.shm_rmid_forced",
+          "net.ipv4.ip_local_port_range",
+          "net.ipv4.ip_unprivileged_port_start",
+          "net.ipv4.tcp_syncookies",
+          "net.ipv4.ping_group_range",
+          "net.ipv4.tcp_keepalive_time",
+          "net.ipv4.tcp_fin_timeout",
+          "net.ipv4.tcp_keepalive_intvl",
+          "net.ipv4.tcp_keepalive_probes"
+        }
+
+        allowed := default_allowed | {s | s := input.parameters.allowedSysctls[_]}
+
+        violation[{"msg": msg}] {
+          sysctl := input.review.object.spec.securityContext.sysctls[_]
+          not allowed[sysctl.name]
+          msg := sprintf("Unsafe sysctl '%v' is not allowed.", [sysctl.name])
+        }
+
+---
+# POLICY 8: Block Pod Exec
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: blockpodexec
+  annotations:
+    description: "Prevents kubectl exec into pods — blocks PodExecOptions resources."
+spec:
+  crd:
+    spec:
+      names:
+        kind: BlockPodExec
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package blockpodexec
+
+        violation[{"msg": msg}] {
+          input.review.object.kind == "PodExecOptions"
+          pod := input.review.object.metadata.name
+          msg := sprintf("kubectl exec is not permitted on pod '%v'. Use logs or a debug sidecar.", [pod])
+        }
+
+---
+# POLICY 9: Block Large Images (> 2Gi)
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: blocklargeimages
+  annotations:
+    description: "Container images must not exceed the configured size limit."
+spec:
+  crd:
+    spec:
+      names:
+        kind: BlockLargeImages
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            maxSizeBytes:
+              type: integer
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package blocklargeimages
+
+        # NOTE: Image size is not available at admission time in standard Kubernetes.
+        # This policy works when Gatekeeper External Data provider (image metadata)
+        # is configured, or when image size is surfaced via an OCI registry webhook.
+        # Without External Data, add an annotation policy — deny images that carry
+        # an explicit size annotation (e.g., set by CI) exceeding the limit.
+
+        violation[{"msg": msg}] {
+          container := input.review.object.spec.containers[_]
+          size_annotation := container.annotations["image.greentube.com/size-bytes"]
+          to_number(size_annotation) > input.parameters.maxSizeBytes
+          msg := sprintf("Container '%v' image size %v bytes exceeds limit of %v bytes.", [container.name, size_annotation, input.parameters.maxSizeBytes])
+        }

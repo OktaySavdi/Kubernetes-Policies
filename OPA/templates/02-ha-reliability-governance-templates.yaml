@@ -1,0 +1,394 @@
+# ==============================================================================
+# HIGH AVAILABILITY + RELIABILITY + GOVERNANCE CONSTRAINT TEMPLATES
+# Equivalent to Kyverno/02-high-availability.yaml, 03-reliability.yaml,
+# 04-governance.yaml
+# ==============================================================================
+
+---
+# ── HIGH AVAILABILITY ─────────────────────────────────────────────────────────
+
+# POLICY: Require Minimum Replicas (>= 2)
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: requireminimumreplicas
+  annotations:
+    description: "Deployments must have at least 2 replicas to avoid single points of failure."
+spec:
+  crd:
+    spec:
+      names:
+        kind: RequireMinimumReplicas
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            minReplicas:
+              type: integer
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package requireminimumreplicas
+
+        min_replicas := input.parameters.minReplicas
+
+        # Skip deployments with the ha-exempt opt-out label
+        is_exempt {
+          input.review.object.metadata.labels["ha-exempt"] == "true"
+        }
+
+        violation[{"msg": msg}] {
+          not is_exempt
+          replicas := input.review.object.spec.replicas
+          replicas < min_replicas
+          msg := sprintf("Deployment '%v' has %v replica(s). Minimum is %v. Add label ha-exempt: 'true' for intentional singletons.", [
+            input.review.object.metadata.name, replicas, min_replicas
+          ])
+        }
+
+        violation[{"msg": msg}] {
+          not is_exempt
+          not input.review.object.spec.replicas
+          msg := sprintf("Deployment '%v' must explicitly set spec.replicas >= %v.", [
+            input.review.object.metadata.name, min_replicas
+          ])
+        }
+
+---
+# POLICY: Require Liveness Probe
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: requirelivenessprobe
+  annotations:
+    description: "All containers must define a livenessProbe."
+spec:
+  crd:
+    spec:
+      names:
+        kind: RequireLivenessProbe
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package requirelivenessprobe
+
+        violation[{"msg": msg}] {
+          container := input.review.object.spec.containers[_]
+          not container.livenessProbe
+          msg := sprintf("Container '%v' must define a livenessProbe (httpGet, tcpSocket, or exec).", [container.name])
+        }
+
+---
+# POLICY: Require Readiness Probe
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: requirereadinessprobe
+  annotations:
+    description: "All containers must define a readinessProbe."
+spec:
+  crd:
+    spec:
+      names:
+        kind: RequireReadinessProbe
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package requirereadinessprobe
+
+        violation[{"msg": msg}] {
+          container := input.review.object.spec.containers[_]
+          not container.readinessProbe
+          msg := sprintf("Container '%v' must define a readinessProbe (httpGet, tcpSocket, or exec).", [container.name])
+        }
+
+---
+# POLICY: PDB maxUnavailable Must Be Non-Zero
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: pdbmaxunavailablenonzero
+  annotations:
+    description: "PDB maxUnavailable must be > 0 to allow node drains."
+spec:
+  crd:
+    spec:
+      names:
+        kind: PdbMaxUnavailableNonZero
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package pdbmaxunavailablenonzero
+
+        violation[{"msg": "PDB maxUnavailable must be > 0. A value of 0 blocks all voluntary evictions including node drains."}] {
+          max_unavailable := input.review.object.spec.maxUnavailable
+          max_unavailable == 0
+        }
+
+---
+# ── RELIABILITY ───────────────────────────────────────────────────────────────
+
+# POLICY: Require Resource Requests and Limits
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: requireresourcerequestslimits
+  annotations:
+    description: "All containers must define resource requests (cpu, memory) and memory limit."
+spec:
+  crd:
+    spec:
+      names:
+        kind: RequireResourceRequestsLimits
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package requireresourcerequestslimits
+
+        violation[{"msg": msg}] {
+          container := input.review.object.spec.containers[_]
+          not container.resources.requests.cpu
+          msg := sprintf("Container '%v' must specify resources.requests.cpu.", [container.name])
+        }
+
+        violation[{"msg": msg}] {
+          container := input.review.object.spec.containers[_]
+          not container.resources.requests.memory
+          msg := sprintf("Container '%v' must specify resources.requests.memory.", [container.name])
+        }
+
+        violation[{"msg": msg}] {
+          container := input.review.object.spec.containers[_]
+          not container.resources.limits.memory
+          msg := sprintf("Container '%v' must specify resources.limits.memory.", [container.name])
+        }
+
+---
+# POLICY: Require Required Labels
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: requirerequiredlabels
+  annotations:
+    description: "Deployments and Pods must carry app, team, and env labels."
+spec:
+  crd:
+    spec:
+      names:
+        kind: RequireRequiredLabels
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            labels:
+              type: array
+              items:
+                type: string
+            allowedEnvValues:
+              type: array
+              items:
+                type: string
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package requirerequiredlabels
+
+        required := input.parameters.labels
+        allowed_envs := {e | e := input.parameters.allowedEnvValues[_]}
+
+        violation[{"msg": msg}] {
+          label := required[_]
+          not input.review.object.metadata.labels[label]
+          msg := sprintf("Missing required label '%v' on %v '%v'.", [
+            label,
+            input.review.object.kind,
+            input.review.object.metadata.name
+          ])
+        }
+
+        violation[{"msg": msg}] {
+          env_val := input.review.object.metadata.labels["env"]
+          not allowed_envs[env_val]
+          msg := sprintf("Label 'env' has invalid value '%v'. Allowed values: %v", [env_val, input.parameters.allowedEnvValues])
+        }
+
+---
+# POLICY: Disallow HostPath Volumes
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: disallowhostpath
+  annotations:
+    description: "hostPath volumes expose the node filesystem to containers."
+spec:
+  crd:
+    spec:
+      names:
+        kind: DisallowHostPath
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package disallowhostpath
+
+        violation[{"msg": msg}] {
+          volume := input.review.object.spec.volumes[_]
+          volume.hostPath
+          msg := sprintf("Volume '%v' uses hostPath which exposes the node filesystem. Use PVC or emptyDir instead.", [volume.name])
+        }
+
+---
+# ── GOVERNANCE ────────────────────────────────────────────────────────────────
+
+# POLICY: Disallow NodePort Services
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: disallownodeportservices
+  annotations:
+    description: "NodePort Services expose ports on all cluster nodes, bypassing Ingress."
+spec:
+  crd:
+    spec:
+      names:
+        kind: DisallowNodePortServices
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package disallownodeportservices
+
+        violation[{"msg": msg}] {
+          input.review.object.kind == "Service"
+          input.review.object.spec.type == "NodePort"
+          msg := sprintf("Service '%v' uses NodePort which exposes ports on all nodes. Use ClusterIP + Ingress instead.", [
+            input.review.object.metadata.name
+          ])
+        }
+
+---
+# POLICY: Require Ingress TLS
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: requireingresstls
+  annotations:
+    description: "All Ingresses must configure TLS to prevent plaintext traffic."
+spec:
+  crd:
+    spec:
+      names:
+        kind: RequireIngressTLS
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package requireingresstls
+
+        violation[{"msg": msg}] {
+          input.review.object.kind == "Ingress"
+          count(input.review.object.spec.tls) == 0
+          msg := sprintf("Ingress '%v' must configure TLS. Add spec.tls with a valid secretName.", [
+            input.review.object.metadata.name
+          ])
+        }
+
+---
+# POLICY: Require Namespace Owner Label
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: requirenamespacelabels
+  annotations:
+    description: "All namespaces must carry team and env labels for ownership tracking."
+spec:
+  crd:
+    spec:
+      names:
+        kind: RequireNamespaceLabels
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            allowedEnvValues:
+              type: array
+              items:
+                type: string
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package requirenamespacelabels
+
+        allowed_envs := {e | e := input.parameters.allowedEnvValues[_]}
+
+        violation[{"msg": msg}] {
+          not input.review.object.metadata.labels["team"]
+          msg := sprintf("Namespace '%v' must have a 'team' label.", [input.review.object.metadata.name])
+        }
+
+        violation[{"msg": msg}] {
+          env_val := input.review.object.metadata.labels["env"]
+          not allowed_envs[env_val]
+          msg := sprintf("Namespace '%v' label 'env' value '%v' is not allowed. Allowed: %v", [
+            input.review.object.metadata.name, env_val, input.parameters.allowedEnvValues
+          ])
+        }
+
+        violation[{"msg": msg}] {
+          not input.review.object.metadata.labels["env"]
+          msg := sprintf("Namespace '%v' must have an 'env' label.", [input.review.object.metadata.name])
+        }
+
+---
+# POLICY: Restrict RBAC Wildcards
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: restrictrbacwildcards
+  annotations:
+    description: "ClusterRoles and Roles must not use wildcard verbs or resources."
+spec:
+  crd:
+    spec:
+      names:
+        kind: RestrictRbacWildcards
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package restrictrbacwildcards
+
+        violation[{"msg": msg}] {
+          rule := input.review.object.rules[_]
+          rule.verbs[_] == "*"
+          msg := sprintf("Role/ClusterRole '%v' uses wildcard verb '*'. Specify exact verbs (get, list, watch, etc.).", [
+            input.review.object.metadata.name
+          ])
+        }
+
+        violation[{"msg": msg}] {
+          rule := input.review.object.rules[_]
+          rule.resources[_] == "*"
+          msg := sprintf("Role/ClusterRole '%v' uses wildcard resource '*'. Specify exact resources.", [
+            input.review.object.metadata.name
+          ])
+        }
+
+---
+# POLICY 12: Restrict Default Namespace
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: restrictdefaultnamespace
+  annotations:
+    description: "Blocks workloads from being deployed in the default namespace."
+spec:
+  crd:
+    spec:
+      names:
+        kind: RestrictDefaultNamespace
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package restrictdefaultnamespace
+
+        violation[{"msg": msg}] {
+          input.review.object.metadata.namespace == "default"
+          msg := "Workloads must not be deployed in the 'default' namespace. Use a named, governed namespace."
+        }

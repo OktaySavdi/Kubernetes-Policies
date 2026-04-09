@@ -1,0 +1,788 @@
+# ==============================================================================
+# MUTATIONS — OPA Gatekeeper
+# Equivalent to Kyverno/05-mutate.yaml
+#
+# Uses Gatekeeper's Mutation API (stable since v3.14):
+#   AssignMetadata  → add/set labels and annotations (metadata only)
+#   Assign          → set any field value (spec fields)
+#   ModifySet       → add/remove items from a list (e.g. capabilities.drop)
+#
+# LIMITATIONS vs Kyverno:
+#   • Cannot generate new resources (no PDB auto-creation)
+#   • No index-based container iteration → use ModifySet for list fields
+#   • Assign on container-level fields requires ApplyTo with container path
+#   • No CEL expressions — location/value are static or use metadata references
+# ==============================================================================
+
+# ── METADATA LABELS ───────────────────────────────────────────────────────────
+
+---
+# POLICY 1: Add app.kubernetes.io/managed-by label to Pods
+apiVersion: mutations.gatekeeper.sh/v1beta1
+kind: AssignMetadata
+metadata:
+  name: mutate-add-managed-by-label
+spec:
+  match:
+    scope: Namespaced
+    kinds:
+      - apiGroups: ["*"]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  location: "metadata.labels.managed-by"
+  parameters:
+    assign:
+      value: "gatekeeper"
+
+---
+# ── POD-LEVEL SECURITY CONTEXT ────────────────────────────────────────────────
+
+# POLICY 2: Set automountServiceAccountToken: false
+apiVersion: mutations.gatekeeper.sh/v1beta1
+kind: Assign
+metadata:
+  name: mutate-set-automount-sa-token-false
+spec:
+  applyTo:
+    - groups: [""]
+      kinds: ["Pod"]
+      versions: ["v1"]
+  match:
+    scope: Namespaced
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  location: "spec.automountServiceAccountToken"
+  parameters:
+    assign:
+      value: false
+
+---
+# POLICY 3: Set runAsNonRoot: true
+apiVersion: mutations.gatekeeper.sh/v1beta1
+kind: Assign
+metadata:
+  name: mutate-set-run-as-non-root
+spec:
+  applyTo:
+    - groups: [""]
+      kinds: ["Pod"]
+      versions: ["v1"]
+  match:
+    scope: Namespaced
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  location: "spec.securityContext.runAsNonRoot"
+  parameters:
+    assign:
+      value: true
+
+---
+# POLICY 4: Set seccompProfile type: RuntimeDefault
+apiVersion: mutations.gatekeeper.sh/v1beta1
+kind: Assign
+metadata:
+  name: mutate-set-seccomp-runtime-default
+spec:
+  applyTo:
+    - groups: [""]
+      kinds: ["Pod"]
+      versions: ["v1"]
+  match:
+    scope: Namespaced
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  location: "spec.securityContext.seccompProfile.type"
+  parameters:
+    assign:
+      value: "RuntimeDefault"
+
+---
+# ── CONTAINER-LEVEL SECURITY CONTEXT ─────────────────────────────────────────
+# Gatekeeper uses "spec.containers[name:<value>]" or wildcards for containers.
+
+# POLICY 5: Set allowPrivilegeEscalation: false (all containers)
+apiVersion: mutations.gatekeeper.sh/v1beta1
+kind: Assign
+metadata:
+  name: mutate-set-allow-privilege-escalation-false
+spec:
+  applyTo:
+    - groups: [""]
+      kinds: ["Pod"]
+      versions: ["v1"]
+  match:
+    scope: Namespaced
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  location: "spec.containers[name:*].securityContext.allowPrivilegeEscalation"
+  parameters:
+    assign:
+      value: false
+
+---
+# POLICY 6: Set privileged: false (all containers)
+apiVersion: mutations.gatekeeper.sh/v1beta1
+kind: Assign
+metadata:
+  name: mutate-set-privileged-false
+spec:
+  applyTo:
+    - groups: [""]
+      kinds: ["Pod"]
+      versions: ["v1"]
+  match:
+    scope: Namespaced
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  location: "spec.containers[name:*].securityContext.privileged"
+  parameters:
+    assign:
+      value: false
+
+---
+# POLICY 7: Set readOnlyRootFilesystem: true (all containers)
+apiVersion: mutations.gatekeeper.sh/v1beta1
+kind: Assign
+metadata:
+  name: mutate-set-readonly-root-filesystem
+spec:
+  applyTo:
+    - groups: [""]
+      kinds: ["Pod"]
+      versions: ["v1"]
+  match:
+    scope: Namespaced
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  location: "spec.containers[name:*].securityContext.readOnlyRootFilesystem"
+  parameters:
+    assign:
+      value: true
+
+---
+# POLICY 8: Drop ALL capabilities (all containers)
+# ModifySet adds "ALL" to capabilities.drop list without replacing existing items
+apiVersion: mutations.gatekeeper.sh/v1beta1
+kind: ModifySet
+metadata:
+  name: mutate-drop-all-capabilities
+spec:
+  applyTo:
+    - groups: [""]
+      kinds: ["Pod"]
+      versions: ["v1"]
+  match:
+    scope: Namespaced
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  location: "spec.containers[name:*].securityContext.capabilities.drop"
+  parameters:
+    operation: merge
+    values:
+      fromList:
+        - "ALL"
+
+---
+# POLICY 9: Add default resource limits (cpu request + memory request + memory limit)
+# NOTE: Gatekeeper Assign sets a default only when field is absent (ifNotPresent)
+apiVersion: mutations.gatekeeper.sh/v1beta1
+kind: Assign
+metadata:
+  name: mutate-add-default-cpu-request
+spec:
+  applyTo:
+    - groups: [""]
+      kinds: ["Pod"]
+      versions: ["v1"]
+  match:
+    scope: Namespaced
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  location: "spec.containers[name:*].resources.requests.cpu"
+  parameters:
+    assign:
+      value: "100m"
+    pathTests:
+      - subPath: "spec.containers[name:*].resources.requests.cpu"
+        condition: MustNotExist   # Only set if not already defined
+
+---
+apiVersion: mutations.gatekeeper.sh/v1beta1
+kind: Assign
+metadata:
+  name: mutate-add-default-memory-request
+spec:
+  applyTo:
+    - groups: [""]
+      kinds: ["Pod"]
+      versions: ["v1"]
+  match:
+    scope: Namespaced
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  location: "spec.containers[name:*].resources.requests.memory"
+  parameters:
+    assign:
+      value: "128Mi"
+    pathTests:
+      - subPath: "spec.containers[name:*].resources.requests.memory"
+        condition: MustNotExist
+
+---
+apiVersion: mutations.gatekeeper.sh/v1beta1
+kind: Assign
+metadata:
+  name: mutate-add-default-memory-limit
+spec:
+  applyTo:
+    - groups: [""]
+      kinds: ["Pod"]
+      versions: ["v1"]
+  match:
+    scope: Namespaced
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  location: "spec.containers[name:*].resources.limits.memory"
+  parameters:
+    assign:
+      value: "512Mi"
+    pathTests:
+      - subPath: "spec.containers[name:*].resources.limits.memory"
+        condition: MustNotExist
+
+# ==============================================================================
+# NOT POSSIBLE IN GATEKEEPER MUTATION:
+#
+#   • mutate-add-affinity-init       — Gatekeeper Assign cannot build complex
+#   • mutate-add-node-affinity         nested objects like nodeAffinity with
+#   • mutate-add-pod-anti-affinity     matchExpressions dynamically.
+#                                      Use OPA External Data or a custom
+#                                      admission webhook for this.
+#
+#   • create-default-pdb             — Gatekeeper cannot create new resources.
+#                                      Use a controller/operator or Kyverno
+#                                      GeneratingPolicy for PDB auto-creation.
+# ==============================================================================
+
+# ── AFFINITY ──────────────────────────────────────────────────────────────────
+
+---
+# POLICY 12: Add nodeAffinity + podAntiAffinity when NO affinity exists at all
+apiVersion: mutations.gatekeeper.sh/v1beta1
+kind: Assign
+metadata:
+  name: mutate-add-affinity-init
+spec:
+  applyTo:
+    - groups: ["apps"]
+      kinds: ["Deployment"]
+      versions: ["v1"]
+  match:
+    scope: Namespaced
+    kinds:
+      - apiGroups: ["apps"]
+        kinds: ["Deployment"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  location: "spec.template.spec.affinity"
+  parameters:
+    pathTests:
+      - subPath: "spec.template.spec.affinity"
+        condition: MustNotExist
+    assign:
+      value:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 1
+              preference:
+                matchExpressions:
+                  - key: "node-role.kubernetes.io/worker"
+                    operator: Exists
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: Exists
+                topologyKey: "kubernetes.io/hostname"
+
+---
+# POLICY 13: Add nodeAffinity when affinity block exists but nodeAffinity is absent
+apiVersion: mutations.gatekeeper.sh/v1beta1
+kind: Assign
+metadata:
+  name: mutate-add-node-affinity
+spec:
+  applyTo:
+    - groups: ["apps"]
+      kinds: ["Deployment"]
+      versions: ["v1"]
+  match:
+    scope: Namespaced
+    kinds:
+      - apiGroups: ["apps"]
+        kinds: ["Deployment"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  location: "spec.template.spec.affinity.nodeAffinity"
+  parameters:
+    pathTests:
+      - subPath: "spec.template.spec.affinity"
+        condition: MustExist
+      - subPath: "spec.template.spec.affinity.nodeAffinity"
+        condition: MustNotExist
+    assign:
+      value:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 1
+            preference:
+              matchExpressions:
+                - key: "node-role.kubernetes.io/worker"
+                  operator: Exists
+
+---
+# POLICY 14: Add podAntiAffinity when affinity block exists but podAntiAffinity is absent
+apiVersion: mutations.gatekeeper.sh/v1beta1
+kind: Assign
+metadata:
+  name: mutate-add-pod-anti-affinity
+spec:
+  applyTo:
+    - groups: ["apps"]
+      kinds: ["Deployment"]
+      versions: ["v1"]
+  match:
+    scope: Namespaced
+    kinds:
+      - apiGroups: ["apps"]
+        kinds: ["Deployment"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  location: "spec.template.spec.affinity.podAntiAffinity"
+  parameters:
+    pathTests:
+      - subPath: "spec.template.spec.affinity"
+        condition: MustExist
+      - subPath: "spec.template.spec.affinity.podAntiAffinity"
+        condition: MustNotExist
+    assign:
+      value:
+        preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                  - key: app
+                    operator: Exists
+              topologyKey: "kubernetes.io/hostname"

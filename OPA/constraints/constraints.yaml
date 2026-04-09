@@ -1,0 +1,850 @@
+# ==============================================================================
+# CONSTRAINTS — OPA Gatekeeper
+# Binds ConstraintTemplates (from templates/) to actual enforcement rules.
+# Equivalent to the spec.validationActions + match in Kyverno ValidatingPolicies.
+#
+# System namespaces are excluded via spec.match.excludedNamespaces on every
+# constraint — equivalent to Kyverno's 06-exceptions.yaml.
+# ==============================================================================
+
+# Shared excluded namespaces list (repeated per constraint — Gatekeeper requires it inline)
+# kube-system, kube-public, default, kube-node-lease, tanzu-*, vmware-system-*,
+# istio-system, istio-operator, cert-manager, ingress-nginx, nginx-ingress,
+# argocd, flux-system, external-secrets, monitoring, tigera-operator,
+# calico-system, linkerd, metallb-system, kubernetes-dashboard, velero,
+# gatekeeper-system, wiz, kube-policy
+
+---
+# ── SECURITY ──────────────────────────────────────────────────────────────────
+
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: DisallowLatestTag
+metadata:
+  name: disallow-latest-tag
+  annotations:
+    description: "Images must not use :latest tag."
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: RestrictImageRegistries
+metadata:
+  name: restrict-image-registries
+  annotations:
+    description: "Images must be from approved registries only."
+spec:
+  enforcementAction: warn   # Audit equivalent — change to deny when ready
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  parameters:
+    allowedRegistries:
+      - "myacr.azurecr.io/"
+      - "quay.io/"
+      - "registry.k8s.io/"
+
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: DisallowHostNamespaces
+metadata:
+  name: disallow-host-namespaces
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces: &system-namespaces
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: DisallowHostPorts
+metadata:
+  name: disallow-host-ports
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: DisallowShareProcessNamespace
+metadata:
+  name: disallow-share-process-namespace
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: DisallowSecretsFromEnv
+metadata:
+  name: disallow-secrets-from-env
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: DisallowUnsafeSysctls
+metadata:
+  name: disallow-unsafe-sysctls
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  parameters:
+    allowedSysctls: []   # Add org-specific safe sysctls here if needed
+
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: BlockPodExec
+metadata:
+  name: block-pod-exec
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["PodExecOptions"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: BlockLargeImages
+metadata:
+  name: block-large-images
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  parameters:
+    maxSizeBytes: 2147483648  # 2Gi
+
+---
+# ── HIGH AVAILABILITY ─────────────────────────────────────────────────────────
+
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: RequireMinimumReplicas
+metadata:
+  name: require-minimum-replicas
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: ["apps"]
+        kinds: ["Deployment"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  parameters:
+    minReplicas: 2
+
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: RequireLivenessProbe
+metadata:
+  name: require-liveness-probe
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: RequireReadinessProbe
+metadata:
+  name: require-readiness-probe
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: PdbMaxUnavailableNonZero
+metadata:
+  name: pdb-maxunavailable-nonzero
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: ["policy"]
+        kinds: ["PodDisruptionBudget"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+
+---
+# ── RELIABILITY ───────────────────────────────────────────────────────────────
+
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: RequireResourceRequestsLimits
+metadata:
+  name: require-resource-requests-limits
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: RequireRequiredLabels
+metadata:
+  name: require-required-labels
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: ["apps"]
+        kinds: ["Deployment"]
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  parameters:
+    labels:
+      - app
+      - team
+      - env
+    allowedEnvValues:
+      - test
+      - dev
+      - stg
+      - nonprod
+      - prod
+
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: DisallowHostPath
+metadata:
+  name: disallow-host-path
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Pod"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+
+---
+# ── GOVERNANCE ────────────────────────────────────────────────────────────────
+
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: DisallowNodePortServices
+metadata:
+  name: disallow-nodeport-services
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Service"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: RequireIngressTLS
+metadata:
+  name: require-ingress-tls
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: ["networking.k8s.io"]
+        kinds: ["Ingress"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: RequireNamespaceLabels
+metadata:
+  name: require-namespace-owner-label
+spec:
+  enforcementAction: deny
+  match:
+    kinds:
+      - apiGroups: [""]
+        kinds: ["Namespace"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+      - default
+      - kube-node-lease
+      - tanzu-package-repo-global
+      - tanzu-system
+      - vmware-system-auth
+      - vmware-system-cloud-provider
+      - vmware-system-csi
+      - vmware-system-tmc
+      - istio-system
+      - istio-operator
+      - cert-manager
+      - ingress-nginx
+      - nginx-ingress
+      - argocd
+      - flux-system
+      - external-secrets
+      - monitoring
+      - tigera-operator
+      - calico-system
+      - linkerd
+      - metallb-system
+      - kubernetes-dashboard
+      - velero
+      - gatekeeper-system
+      - wiz
+      - kube-policy
+  parameters:
+    allowedEnvValues:
+      - test
+      - dev
+      - stg
+      - nonprod
+      - prod
+
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: RestrictRbacWildcards
+metadata:
+  name: restrict-rbac-wildcards
+spec:
+  enforcementAction: warn   # Audit equivalent
+  match:
+    kinds:
+      - apiGroups: ["rbac.authorization.k8s.io"]
+        kinds: ["ClusterRole", "Role"]
+    excludedNamespaces:
+      - kube-system
+      - kube-public
+
+---
+# POLICY 21: Restrict Default Namespace
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: RestrictDefaultNamespace
+metadata:
+  name: restrict-default-namespace
+spec:
+  enforcementAction: deny
+  match:
+    scope: Namespaced
+    kinds:
+      - apiGroups: ["", "apps", "batch"]
+        kinds:
+          - Pod
+          - Deployment
+          - StatefulSet
+          - DaemonSet
+          - Job
+          - CronJob
+    namespaces:
+      - default

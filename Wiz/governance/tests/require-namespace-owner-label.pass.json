@@ -1,0 +1,13 @@
+{
+  "_comment": "PASS — Namespace with valid team and env labels",
+  "resource": {
+    "kind": "Namespace",
+    "metadata": {
+      "name": "my-team",
+      "labels": {
+        "team": "platform",
+        "env": "prod"
+      }
+    }
+  }
+}

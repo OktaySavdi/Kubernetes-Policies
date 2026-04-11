@@ -44,3 +44,13 @@ result := "fail" {
   input.resource.metadata.labels.env
   not input.resource.metadata.labels.env in _allowed_envs
 }
+
+default evidence := null
+
+evidence := {
+  "message": sprintf("Namespace '%v' is missing required ownership labels (team, env) or has an invalid env value. Allowed env values: test, dev, stg, nonprod, prod.", [input.resource.metadata.name]),
+  "name": input.resource.metadata.name,
+  "labels": object.get(input.resource.metadata, "labels", {}),
+} {
+  result == "fail"
+}

@@ -1,0 +1,13 @@
+{
+  "_comment": "FAIL — Deployment missing team and env labels",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": {
+      "name": "my-app",
+      "namespace": "production",
+      "labels": {
+        "app": "my-app"
+      }
+    }
+  }
+}

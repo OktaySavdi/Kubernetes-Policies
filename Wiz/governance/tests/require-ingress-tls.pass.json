@@ -1,0 +1,37 @@
+{
+  "_comment": "PASS — Ingress with TLS and secretName configured",
+  "resource": {
+    "kind": "Ingress",
+    "metadata": {
+      "name": "my-ingress",
+      "namespace": "production"
+    },
+    "spec": {
+      "tls": [
+        {
+          "hosts": ["myapp.example.com"],
+          "secretName": "my-app-tls"
+        }
+      ],
+      "rules": [
+        {
+          "host": "myapp.example.com",
+          "http": {
+            "paths": [
+              {
+                "path": "/",
+                "pathType": "Prefix",
+                "backend": {
+                  "service": {
+                    "name": "my-app",
+                    "port": { "number": 443 }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

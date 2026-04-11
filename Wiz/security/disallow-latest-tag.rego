@@ -9,6 +9,8 @@ package wiz
 
 default result := "pass"
 
+import future.keywords.in
+
 result := "fail" {
   some container in _all_containers
   _uses_latest_tag(container.image)
@@ -48,4 +50,14 @@ _all_containers := array.concat(
   object.get(input.resource.spec.template.spec, "initContainers", [])
 ) {
   input.resource.kind == "Job"
+}
+
+default evidence := null
+
+evidence := {
+  "message": sprintf("%v '%v' uses a container image with :latest or no tag. Pin all images to a specific version or digest.", [input.resource.kind, input.resource.metadata.name]),
+  "kind": input.resource.kind,
+  "name": input.resource.metadata.name,
+} {
+  result == "fail"
 }

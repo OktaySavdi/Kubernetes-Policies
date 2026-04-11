@@ -1,0 +1,31 @@
+{
+  "_comment": "FAIL — Ingress has no TLS configuration at all",
+  "resource": {
+    "kind": "Ingress",
+    "metadata": {
+      "name": "my-ingress",
+      "namespace": "production"
+    },
+    "spec": {
+      "rules": [
+        {
+          "host": "myapp.example.com",
+          "http": {
+            "paths": [
+              {
+                "path": "/",
+                "pathType": "Prefix",
+                "backend": {
+                  "service": {
+                    "name": "my-app",
+                    "port": { "number": 80 }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

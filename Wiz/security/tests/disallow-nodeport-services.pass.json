@@ -1,0 +1,14 @@
+{
+  "_comment": "PASS — Service of type ClusterIP",
+  "resource": {
+    "kind": "Service",
+    "metadata": { "name": "my-svc", "namespace": "production" },
+    "spec": {
+      "type": "ClusterIP",
+      "ports": [
+        { "port": 80, "targetPort": 8080 }
+      ],
+      "selector": { "app": "my-app" }
+    }
+  }
+}

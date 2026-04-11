@@ -1,0 +1,32 @@
+{
+  "_comment": "FAIL — containers missing security context + ephemeralContainer with no caps drop",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": { "name": "my-app", "namespace": "production" },
+    "spec": {
+      "template": {
+        "spec": {
+          "securityContext": {},
+          "containers": [
+            {
+              "name": "app",
+              "image": "my-repo/app:1.0.0",
+              "securityContext": {
+                "allowPrivilegeEscalation": true,
+                "privileged": false,
+                "readOnlyRootFilesystem": false
+              }
+            }
+          ],
+          "ephemeralContainers": [
+            {
+              "name": "debug",
+              "image": "busybox:1.35",
+              "securityContext": {}
+            }
+          ]
+        }
+      }
+    }
+  }
+}

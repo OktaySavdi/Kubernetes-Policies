@@ -1,0 +1,11 @@
+{
+  "_comment": "FAIL — PDB with maxUnavailable=0 blocks node drains",
+  "resource": {
+    "kind": "PodDisruptionBudget",
+    "metadata": { "name": "my-app-pdb", "namespace": "production" },
+    "spec": {
+      "maxUnavailable": 0,
+      "selector": { "matchLabels": { "app": "my-app" } }
+    }
+  }
+}

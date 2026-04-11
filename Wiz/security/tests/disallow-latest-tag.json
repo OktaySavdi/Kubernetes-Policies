@@ -1,0 +1,16 @@
+{
+  "_comment": "FAIL — Deployment uses :latest image tag",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": { "name": "my-app", "namespace": "production" },
+    "spec": {
+      "template": {
+        "spec": {
+          "containers": [
+            { "name": "app", "image": "my-repo/app:latest" }
+          ]
+        }
+      }
+    }
+  }
+}

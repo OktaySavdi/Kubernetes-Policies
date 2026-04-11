@@ -1,0 +1,19 @@
+{
+  "_comment": "PASS — Deployment using a PVC instead of hostPath",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": { "name": "my-app", "namespace": "production" },
+    "spec": {
+      "template": {
+        "spec": {
+          "volumes": [
+            { "name": "data", "persistentVolumeClaim": { "claimName": "my-pvc" } }
+          ],
+          "containers": [
+            { "name": "app", "image": "my-repo/app:1.0.0" }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -10,6 +10,8 @@ package wiz
 
 default result := "pass"
 
+import future.keywords.in
+
 result := "fail" {
   some volume in object.get(_pod_spec, "volumes", [])
   volume.hostPath
@@ -25,4 +27,15 @@ _pod_spec := input.resource.spec.template.spec {
 
 _pod_spec := input.resource.spec.jobTemplate.spec.template.spec {
   input.resource.kind == "CronJob"
+}
+
+default evidence := null
+
+evidence := {
+  "message": sprintf("%v '%v' mounts a hostPath volume. Remove hostPath volumes and use PersistentVolumeClaims instead.", [input.resource.kind, input.resource.metadata.name]),
+  "kind": input.resource.kind,
+  "name": input.resource.metadata.name,
+  "volumes": object.get(_pod_spec, "volumes", []),
+} {
+  result == "fail"
 }

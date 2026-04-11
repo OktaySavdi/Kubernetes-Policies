@@ -1,0 +1,30 @@
+{
+  "_comment": "PASS — Deployment with full security context hardening",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": { "name": "my-app", "namespace": "production" },
+    "spec": {
+      "template": {
+        "spec": {
+          "securityContext": {
+            "runAsNonRoot": true,
+            "runAsUser": 1000,
+            "seccompProfile": { "type": "RuntimeDefault" }
+          },
+          "containers": [
+            {
+              "name": "app",
+              "image": "my-repo/app:1.0.0",
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "privileged": false,
+                "readOnlyRootFilesystem": true,
+                "capabilities": { "drop": ["ALL"] }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

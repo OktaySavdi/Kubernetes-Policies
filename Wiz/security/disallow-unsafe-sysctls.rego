@@ -12,6 +12,8 @@ package wiz
 
 import future.keywords.in
 
+import future.keywords.in
+
 default result := "pass"
 
 _safe_sysctls := {
@@ -38,4 +40,15 @@ _pod_spec := input.resource.spec.template.spec {
 
 _pod_spec := input.resource.spec.jobTemplate.spec.template.spec {
   input.resource.kind == "CronJob"
+}
+
+default evidence := null
+
+evidence := {
+  "message": sprintf("%v '%v' sets unsafe sysctls. Only safe namespaced sysctls are permitted.", [input.resource.kind, input.resource.metadata.name]),
+  "kind": input.resource.kind,
+  "name": input.resource.metadata.name,
+  "sysctls": object.get(_pod_spec.securityContext, "sysctls", []),
+} {
+  result == "fail"
 }

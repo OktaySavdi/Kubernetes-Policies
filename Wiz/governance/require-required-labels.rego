@@ -36,3 +36,15 @@ result := "fail" {
   _labels.env
   not _labels.env in _allowed_envs
 }
+
+default evidence := null
+
+evidence := {
+  "message": sprintf("%v '%v' is missing required labels (app, team, env) or has an invalid env value. Allowed env values: test, dev, stg, nonprod, prod.", [input.resource.kind, input.resource.metadata.name]),
+  "kind": input.resource.kind,
+  "name": input.resource.metadata.name,
+  "namespace": object.get(input.resource.metadata, "namespace", ""),
+  "labels": object.get(input.resource.metadata, "labels", {}),
+} {
+  result == "fail"
+}

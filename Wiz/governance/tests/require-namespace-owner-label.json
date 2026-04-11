@@ -1,0 +1,10 @@
+{
+  "_comment": "FAIL — Namespace missing team and env labels",
+  "resource": {
+    "kind": "Namespace",
+    "metadata": {
+      "name": "my-team",
+      "labels": {}
+    }
+  }
+}

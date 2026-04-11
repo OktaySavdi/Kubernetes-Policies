@@ -1,0 +1,11 @@
+{
+  "_comment": "PASS — PDB with maxUnavailable=1 allows node drains",
+  "resource": {
+    "kind": "PodDisruptionBudget",
+    "metadata": { "name": "my-app-pdb", "namespace": "production" },
+    "spec": {
+      "maxUnavailable": 1,
+      "selector": { "matchLabels": { "app": "my-app" } }
+    }
+  }
+}

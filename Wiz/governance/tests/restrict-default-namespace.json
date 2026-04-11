@@ -1,0 +1,10 @@
+{
+  "_comment": "FAIL — Deployment in the default namespace",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": {
+      "name": "my-app",
+      "namespace": "default"
+    }
+  }
+}

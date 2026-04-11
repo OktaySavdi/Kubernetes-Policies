@@ -1,0 +1,16 @@
+{
+  "_comment": "PASS — ClusterRole with explicit least-privilege verbs",
+  "resource": {
+    "kind": "ClusterRole",
+    "metadata": {
+      "name": "pod-reader"
+    },
+    "rules": [
+      {
+        "apiGroups": [""],
+        "resources": ["pods"],
+        "verbs": ["get", "list", "watch"]
+      }
+    ]
+  }
+}

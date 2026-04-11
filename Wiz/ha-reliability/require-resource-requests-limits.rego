@@ -10,6 +10,8 @@ package wiz
 
 default result := "pass"
 
+import future.keywords.in
+
 result := "fail" {
   some container in _all_containers
   _missing_requests_or_limits(container)
@@ -46,4 +48,15 @@ _all_containers := array.concat(
   object.get(input.resource.spec.jobTemplate.spec.template.spec, "initContainers", [])
 ) {
   input.resource.kind == "CronJob"
+}
+
+default evidence := null
+
+evidence := {
+  "message": sprintf("%v '%v' has containers missing CPU/memory requests or a memory limit. Define resources.requests.cpu, resources.requests.memory, and resources.limits.memory for every container.", [input.resource.kind, input.resource.metadata.name]),
+  "kind": input.resource.kind,
+  "name": input.resource.metadata.name,
+  "namespace": object.get(input.resource.metadata, "namespace", ""),
+} {
+  result == "fail"
 }

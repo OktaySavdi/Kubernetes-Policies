@@ -1,0 +1,16 @@
+{
+  "_comment": "FAIL — Deployment container with no resource requests or limits",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": { "name": "my-app", "namespace": "production" },
+    "spec": {
+      "template": {
+        "spec": {
+          "containers": [
+            { "name": "app", "image": "my-repo/app:1.0.0" }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "_comment": "PASS — Deployment with 3 replicas",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": {
+      "name": "my-app",
+      "namespace": "production",
+      "labels": { "app": "my-app" }
+    },
+    "spec": {
+      "replicas": 3,
+      "template": {
+        "spec": {
+          "containers": [
+            { "name": "app", "image": "my-repo/app:1.0.0" }
+          ]
+        }
+      }
+    }
+  }
+}

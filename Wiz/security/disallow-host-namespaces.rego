@@ -9,6 +9,8 @@ package wiz
 
 default result := "pass"
 
+import future.keywords.in
+
 result := "fail" {
   _pod_spec.hostNetwork == true
 }
@@ -31,4 +33,17 @@ _pod_spec := input.resource.spec.template.spec {
 
 _pod_spec := input.resource.spec.jobTemplate.spec.template.spec {
   input.resource.kind == "CronJob"
+}
+
+default evidence := null
+
+evidence := {
+  "message": sprintf("%v '%v' enables host namespace sharing (hostNetwork, hostPID, or hostIPC). Remove all host namespace flags.", [input.resource.kind, input.resource.metadata.name]),
+  "kind": input.resource.kind,
+  "name": input.resource.metadata.name,
+  "hostNetwork": object.get(_pod_spec, "hostNetwork", false),
+  "hostPID": object.get(_pod_spec, "hostPID", false),
+  "hostIPC": object.get(_pod_spec, "hostIPC", false),
+} {
+  result == "fail"
 }

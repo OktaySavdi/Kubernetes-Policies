@@ -1,0 +1,10 @@
+{
+  "_comment": "PASS — Deployment in a governed namespace",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": {
+      "name": "my-app",
+      "namespace": "production"
+    }
+  }
+}

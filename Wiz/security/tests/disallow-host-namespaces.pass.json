@@ -1,0 +1,16 @@
+{
+  "_comment": "PASS — Deployment with no host namespace sharing",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": { "name": "my-app", "namespace": "production" },
+    "spec": {
+      "template": {
+        "spec": {
+          "containers": [
+            { "name": "app", "image": "my-repo/app:1.0.0" }
+          ]
+        }
+      }
+    }
+  }
+}

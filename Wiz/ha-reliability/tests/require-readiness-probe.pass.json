@@ -1,0 +1,24 @@
+{
+  "_comment": "PASS — Deployment container with readinessProbe",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": { "name": "my-app", "namespace": "production" },
+    "spec": {
+      "template": {
+        "spec": {
+          "containers": [
+            {
+              "name": "app",
+              "image": "my-repo/app:1.0.0",
+              "readinessProbe": {
+                "httpGet": { "path": "/readyz", "port": 8080 },
+                "initialDelaySeconds": 5,
+                "periodSeconds": 10
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "_comment": "PASS — Deployment with all required labels and valid env",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": {
+      "name": "my-app",
+      "namespace": "production",
+      "labels": {
+        "app": "my-app",
+        "team": "platform",
+        "env": "prod"
+      }
+    }
+  }
+}

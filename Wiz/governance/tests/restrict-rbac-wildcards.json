@@ -1,0 +1,16 @@
+{
+  "_comment": "FAIL — ClusterRole uses wildcard verbs",
+  "resource": {
+    "kind": "ClusterRole",
+    "metadata": {
+      "name": "super-admin"
+    },
+    "rules": [
+      {
+        "apiGroups": ["*"],
+        "resources": ["pods", "deployments"],
+        "verbs": ["*"]
+      }
+    ]
+  }
+}

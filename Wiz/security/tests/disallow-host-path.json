@@ -1,0 +1,19 @@
+{
+  "_comment": "FAIL — Deployment mounting a hostPath volume",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": { "name": "my-app", "namespace": "production" },
+    "spec": {
+      "template": {
+        "spec": {
+          "volumes": [
+            { "name": "host-vol", "hostPath": { "path": "/etc" } }
+          ],
+          "containers": [
+            { "name": "app", "image": "my-repo/app:1.0.0" }
+          ]
+        }
+      }
+    }
+  }
+}

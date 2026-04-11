@@ -23,3 +23,14 @@ result := "fail" {
   some rule in object.get(input.resource, "rules", [])
   "*" in rule.resources
 }
+
+default evidence := null
+
+evidence := {
+  "message": sprintf("%v '%v' uses wildcard (*) verbs or resources. Apply least-privilege rules instead.", [input.resource.kind, input.resource.metadata.name]),
+  "kind": input.resource.kind,
+  "name": input.resource.metadata.name,
+  "rules": object.get(input.resource, "rules", []),
+} {
+  result == "fail"
+}

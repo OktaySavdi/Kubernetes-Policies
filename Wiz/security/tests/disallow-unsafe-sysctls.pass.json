@@ -1,0 +1,21 @@
+{
+  "_comment": "PASS — Deployment uses only safe namespaced sysctls",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": { "name": "my-app", "namespace": "production" },
+    "spec": {
+      "template": {
+        "spec": {
+          "securityContext": {
+            "sysctls": [
+              { "name": "net.ipv4.tcp_syncookies", "value": "1" }
+            ]
+          },
+          "containers": [
+            { "name": "app", "image": "my-repo/app:1.0.0" }
+          ]
+        }
+      }
+    }
+  }
+}

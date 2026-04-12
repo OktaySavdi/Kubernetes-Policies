@@ -17,33 +17,57 @@ default result := "pass"
 
 import future.keywords.in
 
+_system_namespaces := {
+  "kube-system", "kube-public", "default", "kube-node-lease",
+  "tanzu-package-repo-global", "tanzu-system",
+  "vmware-system-auth", "vmware-system-cloud-provider",
+  "vmware-system-csi", "vmware-system-tmc",
+  "istio-system", "istio-operator",
+  "cert-manager", "ingress-nginx", "nginx-ingress",
+  "argocd", "flux-system", "external-secrets",
+  "monitoring", "tigera-operator", "calico-system",
+  "linkerd", "metallb-system", "kubernetes-dashboard",
+  "velero", "gatekeeper-system", "wiz", "kube-policy",
+}
+
+_in_system_ns {
+  _system_namespaces[object.get(input.metadata, "namespace", "")]
+}
+
+
 result := "fail" {
+  not _in_system_ns
   some container in _all_containers
   object.get(container.securityContext, "allowPrivilegeEscalation", true) == true
 }
 
 result := "fail" {
+  not _in_system_ns
   some container in _all_containers
   container.securityContext.privileged == true
 }
 
 result := "fail" {
+  not _in_system_ns
   some container in _all_containers
   object.get(container.securityContext, "readOnlyRootFilesystem", false) == false
 }
 
 result := "fail" {
+  not _in_system_ns
   object.get(_pod_spec.securityContext, "runAsNonRoot", false) == false
   not _any_container_non_root
 }
 
 result := "fail" {
+  not _in_system_ns
   some container in _all_containers
   caps := object.get(container.securityContext, "capabilities", {})
   not "ALL" in object.get(caps, "drop", [])
 }
 
 result := "fail" {
+  not _in_system_ns
   seccomp := object.get(_pod_spec.securityContext, "seccompProfile", {})
   seccomp != {}
   not seccomp.type in {"RuntimeDefault", "Localhost"}

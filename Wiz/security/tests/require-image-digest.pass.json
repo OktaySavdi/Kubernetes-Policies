@@ -1,0 +1,21 @@
+{
+  "_comment": "PASS — Deployment where all containers reference images by digest",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": {
+      "name": "my-app",
+      "namespace": "production"
+    },
+    "spec": {
+      "template": {
+        "spec": {
+          "automountServiceAccountToken": false,
+          "containers": [
+            { "name": "app", "image": "my-repo/app@sha256:abc123def456" },
+            { "name": "sidecar", "image": "nginx@sha256:deadbeef0001" }
+          ]
+        }
+      }
+    }
+  }
+}

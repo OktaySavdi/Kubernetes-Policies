@@ -1,0 +1,30 @@
+{
+  "_comment": "PASS — Deployment with containers using Default procMount (or no procMount set)",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": {
+      "name": "my-app",
+      "namespace": "production"
+    },
+    "spec": {
+      "template": {
+        "spec": {
+          "automountServiceAccountToken": false,
+          "containers": [
+            {
+              "name": "app",
+              "image": "my-repo/app@sha256:abc123",
+              "securityContext": {
+                "procMount": "Default"
+              }
+            },
+            {
+              "name": "sidecar",
+              "image": "nginx@sha256:deadbeef0001"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

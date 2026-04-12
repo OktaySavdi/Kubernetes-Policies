@@ -1,0 +1,30 @@
+{
+  "_comment": "FAIL — Deployment with no podAntiAffinity defined",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": {
+      "name": "my-app",
+      "namespace": "production"
+    },
+    "spec": {
+      "replicas": 3,
+      "template": {
+        "spec": {
+          "automountServiceAccountToken": false,
+          "affinity": {
+            "nodeAffinity": {
+              "requiredDuringSchedulingIgnoredDuringExecution": {
+                "nodeSelectorTerms": [
+                  { "matchExpressions": [{ "key": "kubernetes.io/os", "operator": "In", "values": ["linux"] }] }
+                ]
+              }
+            }
+          },
+          "containers": [
+            { "name": "app", "image": "my-repo/app@sha256:abc123" }
+          ]
+        }
+      }
+    }
+  }
+}

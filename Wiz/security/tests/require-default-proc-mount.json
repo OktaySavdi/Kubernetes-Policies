@@ -1,0 +1,26 @@
+{
+  "_comment": "FAIL — Deployment with a container using Unmasked procMount",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": {
+      "name": "my-app",
+      "namespace": "production"
+    },
+    "spec": {
+      "template": {
+        "spec": {
+          "automountServiceAccountToken": false,
+          "containers": [
+            {
+              "name": "app",
+              "image": "my-repo/app@sha256:abc123",
+              "securityContext": {
+                "procMount": "Unmasked"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

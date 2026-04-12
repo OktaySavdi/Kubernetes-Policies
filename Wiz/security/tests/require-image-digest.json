@@ -1,0 +1,21 @@
+{
+  "_comment": "FAIL — Deployment with containers using mutable image tags (no digest)",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": {
+      "name": "my-app",
+      "namespace": "production"
+    },
+    "spec": {
+      "template": {
+        "spec": {
+          "automountServiceAccountToken": false,
+          "containers": [
+            { "name": "app", "image": "my-repo/app:latest" },
+            { "name": "sidecar", "image": "nginx:1.25" }
+          ]
+        }
+      }
+    }
+  }
+}

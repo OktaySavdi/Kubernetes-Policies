@@ -1,0 +1,24 @@
+{
+  "_comment": "FAIL — Deployment using a hostPath volume (not in PSS Restricted allowed list)",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": {
+      "name": "my-app",
+      "namespace": "production"
+    },
+    "spec": {
+      "template": {
+        "spec": {
+          "automountServiceAccountToken": false,
+          "volumes": [
+            { "name": "config", "configMap": { "name": "my-config" } },
+            { "name": "host-data", "hostPath": { "path": "/data" } }
+          ],
+          "containers": [
+            { "name": "app", "image": "my-repo/app@sha256:abc123" }
+          ]
+        }
+      }
+    }
+  }
+}

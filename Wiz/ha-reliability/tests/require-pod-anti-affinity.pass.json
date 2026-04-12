@@ -1,0 +1,39 @@
+{
+  "_comment": "PASS — Deployment with podAntiAffinity defined to spread pods across nodes",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": {
+      "name": "my-app",
+      "namespace": "production"
+    },
+    "spec": {
+      "replicas": 3,
+      "template": {
+        "metadata": {
+          "labels": { "app": "my-app" }
+        },
+        "spec": {
+          "automountServiceAccountToken": false,
+          "affinity": {
+            "podAntiAffinity": {
+              "preferredDuringSchedulingIgnoredDuringExecution": [
+                {
+                  "weight": 100,
+                  "podAffinityTerm": {
+                    "labelSelector": {
+                      "matchLabels": { "app": "my-app" }
+                    },
+                    "topologyKey": "kubernetes.io/hostname"
+                  }
+                }
+              ]
+            }
+          },
+          "containers": [
+            { "name": "app", "image": "my-repo/app@sha256:abc123" }
+          ]
+        }
+      }
+    }
+  }
+}

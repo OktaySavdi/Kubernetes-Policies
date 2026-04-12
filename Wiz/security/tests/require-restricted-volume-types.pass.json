@@ -1,0 +1,26 @@
+{
+  "_comment": "PASS — Deployment using only PSS Restricted-compliant volume types",
+  "resource": {
+    "kind": "Deployment",
+    "metadata": {
+      "name": "my-app",
+      "namespace": "production"
+    },
+    "spec": {
+      "template": {
+        "spec": {
+          "automountServiceAccountToken": false,
+          "volumes": [
+            { "name": "config", "configMap": { "name": "my-config" } },
+            { "name": "tmp", "emptyDir": {} },
+            { "name": "creds", "secret": { "secretName": "my-secret" } },
+            { "name": "pvc", "persistentVolumeClaim": { "claimName": "my-pvc" } }
+          ],
+          "containers": [
+            { "name": "app", "image": "my-repo/app@sha256:abc123" }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -27,30 +27,30 @@ _system_namespaces := {
 }
 
 result := "fail" {
-  input.resource.kind == "Namespace"
-  not input.resource.metadata.name in _system_namespaces
-  not input.resource.metadata.labels.team
+  input.kind == "Namespace"
+  not input.metadata.name in _system_namespaces
+  not input.metadata.labels.team
 }
 
 result := "fail" {
-  input.resource.kind == "Namespace"
-  not input.resource.metadata.name in _system_namespaces
-  not input.resource.metadata.labels.env
+  input.kind == "Namespace"
+  not input.metadata.name in _system_namespaces
+  not input.metadata.labels.env
 }
 
 result := "fail" {
-  input.resource.kind == "Namespace"
-  not input.resource.metadata.name in _system_namespaces
-  input.resource.metadata.labels.env
-  not input.resource.metadata.labels.env in _allowed_envs
+  input.kind == "Namespace"
+  not input.metadata.name in _system_namespaces
+  input.metadata.labels.env
+  not input.metadata.labels.env in _allowed_envs
 }
 
 default evidence := null
 
 evidence := {
-  "message": sprintf("Namespace '%v' is missing required ownership labels (team, env) or has an invalid env value. Allowed env values: test, dev, stg, nonprod, prod.", [input.resource.metadata.name]),
-  "name": input.resource.metadata.name,
-  "labels": object.get(input.resource.metadata, "labels", {}),
+  "message": sprintf("Namespace '%v' is missing required ownership labels (team, env) or has an invalid env value. Allowed env values: test, dev, stg, nonprod, prod.", [input.metadata.name]),
+  "name": input.metadata.name,
+  "labels": object.get(input.metadata, "labels", {}),
 } {
   result == "fail"
 }

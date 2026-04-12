@@ -14,15 +14,15 @@ default result := "pass"
 default evidence := null
 
 result := "fail" {
-  input.resource.kind in {"Pod", "Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob", "Service"}
-  input.resource.metadata.namespace == "default"
+  input.kind in {"Pod", "Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob", "Service"}
+  input.metadata.namespace == "default"
 }
 
 evidence := {
-  "message": sprintf("%v '%v' is deployed in the 'default' namespace. Move it to a governed namespace.", [input.resource.kind, input.resource.metadata.name]),
-  "kind": input.resource.kind,
-  "name": input.resource.metadata.name,
-  "namespace": input.resource.metadata.namespace,
+  "message": sprintf("%v '%v' is deployed in the 'default' namespace. Move it to a governed namespace.", [input.kind, input.metadata.name]),
+  "kind": input.kind,
+  "name": input.metadata.name,
+  "namespace": input.metadata.namespace,
 } {
   result == "fail"
 }

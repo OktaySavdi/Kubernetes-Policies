@@ -30,33 +30,33 @@ _missing_requests_or_limits(container) {
 }
 
 _all_containers := array.concat(
-  object.get(input.resource.spec.template.spec, "containers", []),
-  object.get(input.resource.spec.template.spec, "initContainers", [])
+  object.get(input.spec.template.spec, "containers", []),
+  object.get(input.spec.template.spec, "initContainers", [])
 ) {
-  input.resource.kind in {"Deployment", "StatefulSet", "DaemonSet", "Job"}
+  input.kind in {"Deployment", "StatefulSet", "DaemonSet", "Job"}
 }
 
 _all_containers := array.concat(
-  object.get(input.resource.spec, "containers", []),
-  object.get(input.resource.spec, "initContainers", [])
+  object.get(input.spec, "containers", []),
+  object.get(input.spec, "initContainers", [])
 ) {
-  input.resource.kind == "Pod"
+  input.kind == "Pod"
 }
 
 _all_containers := array.concat(
-  object.get(input.resource.spec.jobTemplate.spec.template.spec, "containers", []),
-  object.get(input.resource.spec.jobTemplate.spec.template.spec, "initContainers", [])
+  object.get(input.spec.jobTemplate.spec.template.spec, "containers", []),
+  object.get(input.spec.jobTemplate.spec.template.spec, "initContainers", [])
 ) {
-  input.resource.kind == "CronJob"
+  input.kind == "CronJob"
 }
 
 default evidence := null
 
 evidence := {
-  "message": sprintf("%v '%v' has containers missing CPU/memory requests or a memory limit. Define resources.requests.cpu, resources.requests.memory, and resources.limits.memory for every container.", [input.resource.kind, input.resource.metadata.name]),
-  "kind": input.resource.kind,
-  "name": input.resource.metadata.name,
-  "namespace": object.get(input.resource.metadata, "namespace", ""),
+  "message": sprintf("%v '%v' has containers missing CPU/memory requests or a memory limit. Define resources.requests.cpu, resources.requests.memory, and resources.limits.memory for every container.", [input.kind, input.metadata.name]),
+  "kind": input.kind,
+  "name": input.metadata.name,
+  "namespace": object.get(input.metadata, "namespace", ""),
 } {
   result == "fail"
 }

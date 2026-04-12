@@ -16,21 +16,21 @@ result := "fail" {
   not container.livenessProbe
 }
 
-_containers := input.resource.spec.containers {
-  input.resource.kind == "Pod"
+_containers := input.spec.containers {
+  input.kind == "Pod"
 }
 
-_containers := input.resource.spec.template.spec.containers {
-  input.resource.kind in {"Deployment", "StatefulSet", "DaemonSet"}
+_containers := input.spec.template.spec.containers {
+  input.kind in {"Deployment", "StatefulSet", "DaemonSet"}
 }
 
 default evidence := null
 
 evidence := {
-  "message": sprintf("%v '%v' has containers without a livenessProbe. All containers must define a liveness probe so Kubernetes can restart deadlocked processes.", [input.resource.kind, input.resource.metadata.name]),
-  "kind": input.resource.kind,
-  "name": input.resource.metadata.name,
-  "namespace": object.get(input.resource.metadata, "namespace", ""),
+  "message": sprintf("%v '%v' has containers without a livenessProbe. All containers must define a liveness probe so Kubernetes can restart deadlocked processes.", [input.kind, input.metadata.name]),
+  "kind": input.kind,
+  "name": input.metadata.name,
+  "namespace": object.get(input.metadata, "namespace", ""),
 } {
   result == "fail"
 }

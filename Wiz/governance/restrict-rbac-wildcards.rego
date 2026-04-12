@@ -13,13 +13,13 @@ import future.keywords.in
 default result := "pass"
 
 result := "fail" {
-  input.resource.kind in {"ClusterRole", "Role"}
+  input.kind in {"ClusterRole", "Role"}
   some rule in object.get(input.resource, "rules", [])
   "*" in rule.verbs
 }
 
 result := "fail" {
-  input.resource.kind in {"ClusterRole", "Role"}
+  input.kind in {"ClusterRole", "Role"}
   some rule in object.get(input.resource, "rules", [])
   "*" in rule.resources
 }
@@ -27,9 +27,9 @@ result := "fail" {
 default evidence := null
 
 evidence := {
-  "message": sprintf("%v '%v' uses wildcard (*) verbs or resources. Apply least-privilege rules instead.", [input.resource.kind, input.resource.metadata.name]),
-  "kind": input.resource.kind,
-  "name": input.resource.metadata.name,
+  "message": sprintf("%v '%v' uses wildcard (*) verbs or resources. Apply least-privilege rules instead.", [input.kind, input.metadata.name]),
+  "kind": input.kind,
+  "name": input.metadata.name,
   "rules": object.get(input.resource, "rules", []),
 } {
   result == "fail"

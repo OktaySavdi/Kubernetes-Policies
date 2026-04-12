@@ -17,24 +17,24 @@ result := "fail" {
   volume.hostPath
 }
 
-_pod_spec := input.resource.spec {
-  input.resource.kind == "Pod"
+_pod_spec := input.spec {
+  input.kind == "Pod"
 }
 
-_pod_spec := input.resource.spec.template.spec {
-  input.resource.kind in {"Deployment", "StatefulSet", "DaemonSet", "Job"}
+_pod_spec := input.spec.template.spec {
+  input.kind in {"Deployment", "StatefulSet", "DaemonSet", "Job"}
 }
 
-_pod_spec := input.resource.spec.jobTemplate.spec.template.spec {
-  input.resource.kind == "CronJob"
+_pod_spec := input.spec.jobTemplate.spec.template.spec {
+  input.kind == "CronJob"
 }
 
 default evidence := null
 
 evidence := {
-  "message": sprintf("%v '%v' mounts a hostPath volume. Remove hostPath volumes and use PersistentVolumeClaims instead.", [input.resource.kind, input.resource.metadata.name]),
-  "kind": input.resource.kind,
-  "name": input.resource.metadata.name,
+  "message": sprintf("%v '%v' mounts a hostPath volume. Remove hostPath volumes and use PersistentVolumeClaims instead.", [input.kind, input.metadata.name]),
+  "kind": input.kind,
+  "name": input.metadata.name,
   "volumes": object.get(_pod_spec, "volumes", []),
 } {
   result == "fail"

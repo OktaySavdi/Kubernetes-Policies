@@ -23,24 +23,24 @@ result := "fail" {
   _pod_spec.hostIPC == true
 }
 
-_pod_spec := input.resource.spec {
-  input.resource.kind == "Pod"
+_pod_spec := input.spec {
+  input.kind == "Pod"
 }
 
-_pod_spec := input.resource.spec.template.spec {
-  input.resource.kind in {"Deployment", "StatefulSet", "DaemonSet", "Job"}
+_pod_spec := input.spec.template.spec {
+  input.kind in {"Deployment", "StatefulSet", "DaemonSet", "Job"}
 }
 
-_pod_spec := input.resource.spec.jobTemplate.spec.template.spec {
-  input.resource.kind == "CronJob"
+_pod_spec := input.spec.jobTemplate.spec.template.spec {
+  input.kind == "CronJob"
 }
 
 default evidence := null
 
 evidence := {
-  "message": sprintf("%v '%v' enables host namespace sharing (hostNetwork, hostPID, or hostIPC). Remove all host namespace flags.", [input.resource.kind, input.resource.metadata.name]),
-  "kind": input.resource.kind,
-  "name": input.resource.metadata.name,
+  "message": sprintf("%v '%v' enables host namespace sharing (hostNetwork, hostPID, or hostIPC). Remove all host namespace flags.", [input.kind, input.metadata.name]),
+  "kind": input.kind,
+  "name": input.metadata.name,
   "hostNetwork": object.get(_pod_spec, "hostNetwork", false),
   "hostPID": object.get(_pod_spec, "hostPID", false),
   "hostIPC": object.get(_pod_spec, "hostIPC", false),

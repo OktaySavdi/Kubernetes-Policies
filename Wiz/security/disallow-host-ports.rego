@@ -18,32 +18,32 @@ result := "fail" {
 }
 
 _all_containers := array.concat(
-  object.get(input.resource.spec.template.spec, "containers", []),
-  object.get(input.resource.spec.template.spec, "initContainers", [])
+  object.get(input.spec.template.spec, "containers", []),
+  object.get(input.spec.template.spec, "initContainers", [])
 ) {
-  input.resource.kind in {"Deployment", "StatefulSet", "DaemonSet", "Job"}
+  input.kind in {"Deployment", "StatefulSet", "DaemonSet", "Job"}
 }
 
 _all_containers := array.concat(
-  object.get(input.resource.spec, "containers", []),
-  object.get(input.resource.spec, "initContainers", [])
+  object.get(input.spec, "containers", []),
+  object.get(input.spec, "initContainers", [])
 ) {
-  input.resource.kind == "Pod"
+  input.kind == "Pod"
 }
 
 _all_containers := array.concat(
-  object.get(input.resource.spec.jobTemplate.spec.template.spec, "containers", []),
-  object.get(input.resource.spec.jobTemplate.spec.template.spec, "initContainers", [])
+  object.get(input.spec.jobTemplate.spec.template.spec, "containers", []),
+  object.get(input.spec.jobTemplate.spec.template.spec, "initContainers", [])
 ) {
-  input.resource.kind == "CronJob"
+  input.kind == "CronJob"
 }
 
 default evidence := null
 
 evidence := {
-  "message": sprintf("%v '%v' binds a container port directly to a host node port. Remove all hostPort bindings.", [input.resource.kind, input.resource.metadata.name]),
-  "kind": input.resource.kind,
-  "name": input.resource.metadata.name,
+  "message": sprintf("%v '%v' binds a container port directly to a host node port. Remove all hostPort bindings.", [input.kind, input.metadata.name]),
+  "kind": input.kind,
+  "name": input.metadata.name,
 } {
   result == "fail"
 }

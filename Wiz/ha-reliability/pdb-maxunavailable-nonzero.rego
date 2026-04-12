@@ -13,29 +13,29 @@ default result := "pass"
 import future.keywords.in
 
 result := "fail" {
-  input.resource.kind == "PodDisruptionBudget"
-  input.resource.spec.maxUnavailable == 0
+  input.kind == "PodDisruptionBudget"
+  input.spec.maxUnavailable == 0
 }
 
 result := "fail" {
-  input.resource.kind == "PodDisruptionBudget"
-  input.resource.spec.maxUnavailable == "0%"
+  input.kind == "PodDisruptionBudget"
+  input.spec.maxUnavailable == "0%"
 }
 
 result := "fail" {
-  input.resource.kind == "PodDisruptionBudget"
-  not input.resource.spec.maxUnavailable
-  not input.resource.spec.minAvailable
+  input.kind == "PodDisruptionBudget"
+  not input.spec.maxUnavailable
+  not input.spec.minAvailable
 }
 
 default evidence := null
 
 evidence := {
-  "message": sprintf("PodDisruptionBudget '%v' has maxUnavailable=0 or is missing maxUnavailable. This blocks node drains. Set maxUnavailable >= 1.", [input.resource.metadata.name]),
-  "name": input.resource.metadata.name,
-  "namespace": object.get(input.resource.metadata, "namespace", ""),
-  "maxUnavailable": object.get(input.resource.spec, "maxUnavailable", "not set"),
-  "minAvailable": object.get(input.resource.spec, "minAvailable", "not set"),
+  "message": sprintf("PodDisruptionBudget '%v' has maxUnavailable=0 or is missing maxUnavailable. This blocks node drains. Set maxUnavailable >= 1.", [input.metadata.name]),
+  "name": input.metadata.name,
+  "namespace": object.get(input.metadata, "namespace", ""),
+  "maxUnavailable": object.get(input.spec, "maxUnavailable", "not set"),
+  "minAvailable": object.get(input.spec, "minAvailable", "not set"),
 } {
   result == "fail"
 }

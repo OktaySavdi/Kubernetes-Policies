@@ -54,16 +54,16 @@ _any_container_non_root {
   container.securityContext.runAsNonRoot == true
 }
 
-_pod_spec := input.resource.spec {
-  input.resource.kind == "Pod"
+_pod_spec := input.spec {
+  input.kind == "Pod"
 }
 
-_pod_spec := input.resource.spec.template.spec {
-  input.resource.kind in {"Deployment", "StatefulSet", "DaemonSet", "Job"}
+_pod_spec := input.spec.template.spec {
+  input.kind in {"Deployment", "StatefulSet", "DaemonSet", "Job"}
 }
 
-_pod_spec := input.resource.spec.jobTemplate.spec.template.spec {
-  input.resource.kind == "CronJob"
+_pod_spec := input.spec.jobTemplate.spec.template.spec {
+  input.kind == "CronJob"
 }
 
 _all_containers := array.concat(
@@ -115,10 +115,10 @@ _violations[msg] {
 }
 
 evidence := {
-  "message": sprintf("%v '%v' has security context violations.", [input.resource.kind, input.resource.metadata.name]),
-  "kind": input.resource.kind,
-  "name": input.resource.metadata.name,
-  "namespace": object.get(input.resource.metadata, "namespace", ""),
+  "message": sprintf("%v '%v' has security context violations.", [input.kind, input.metadata.name]),
+  "kind": input.kind,
+  "name": input.metadata.name,
+  "namespace": object.get(input.metadata, "namespace", ""),
   "violations": _violations,
 } {
   result == "fail"
